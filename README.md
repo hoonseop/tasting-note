@@ -29,7 +29,7 @@
 - **주최자 화면**: 설정 맨 아래 흐린 "주최자" → 비밀번호. 회차(목록에서 고르거나 직접 입력), 종류(일반 시음 / 블라인드 / 구조 보정 키트), 잔 목록(색, 이름, 빈티지, 생산자, 산지, 라벨 품종, 나중에 공개), 블라인드 정답(품종, 산도·타닌·바디, 항목별 "두 단계 허용"), 키트 무작위 배치. 모두 주최자 휴대폰에만 저장됩니다.
 - **보내기**: QR(크게 띄우기, 이미지 저장·공유), 단체방용 긴 코드, 불러 주는 짧은 숫자 코드.
 - **참석자**: 처음 화면 "오늘 모임 받기" → 앱 안 QR 찍기 / 사진에서 QR 읽기 / 코드 넣기. 받은 모임 화면에서 잔 순서대로 기록하면 이름·라벨 정보가 채워집니다. 같은 회차 기록 두세 개를 나란히 비교할 수 있습니다.
-- **블라인드**: 잔 A, 잔 B와 색만 보이고, 정답 코드를 받으면 채점(구조 점수, 맞힌 품종), 수료 평가를 켠 회차는 수료 카드.
+- **블라인드**: 잔 A, 잔 B와 색만 보이고, 정답 코드를 받으면 채점(구조 점수, 맞힌 품종), 수료 평가를 켠 회차는 수료 카드. 빈 칸이 있으면 채점 전에 한 번 묻고, 채점 뒤에는 산도·타닌·바디·품종만 고칠 수 없습니다(v0.2.1).
 - **구조 보정 키트**: 연습 1(순서대로, 바로 설명), 연습 2(섞어서 맞히기, 제출 뒤 배치 코드로 채점), 결과 카드.
 - 순위나 참석자끼리의 비교는 없습니다. 결과는 각자의 휴대폰에만 있습니다.
 
@@ -119,7 +119,7 @@ tests/                   자동 점검(배포에는 필요 없음)
 
 ## 버전 올리는 방법 (PR마다)
 
-1. `sw.js` 맨 위의 `const VERSION = '0.2.0';` 숫자를 올립니다(예: `0.2.1`, 기능이 크면 `0.3.0`). 문서(`docs/`, `README.md`)만 고친 PR은 올리지 않아도 됩니다.
+1. `sw.js` 맨 위의 `const VERSION = '0.2.1';` 숫자를 올립니다(예: `0.2.2`, 기능이 크면 `0.3.0`). 문서(`docs/`, `README.md`)만 고친 PR은 올리지 않아도 됩니다.
 2. 새 파일을 추가했다면 `sw.js`의 `FILES` 목록에도 넣습니다(자동 점검이 빠진 파일을 잡아냅니다).
 3. 합쳐지면 참석자 휴대폰에 "새 버전이 있습니다"가 뜨고, '새로고침'을 누르면 바뀝니다. 설정 화면 맨 아래에서 현재 버전을 볼 수 있습니다.
 
@@ -237,8 +237,14 @@ ONLY='카카오톡' npm test   # 이름이 정규식에 맞는 점검만 돌리�
 ### 점검에 쓰는 브라우저
 
 - `npm test`는 Playwright가 내려받은 Chromium(`npx playwright install chromium`)으로 돕니다. 이 브라우저가 기준입니다.
-- 내 컴퓨터의 크롬으로 돌리고 싶으면 `tests/run.cjs`의 `chromium.launch()`를 `chromium.launch({ executablePath: '크롬 경로' })`로 바꿉니다. 크롬 경로 예: macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, Windows `C:\Program Files\Google\Chrome\Application\chrome.exe`.
-- **시험 코드는 아직 이 설정을 받지 않습니다.** 위처럼 직접 고쳐서 돌리고, 고친 것은 커밋하지 마세요. 환경 변수(예: `CHROME_PATH`)로 받게 하는 일은 다음에 앱이나 시험 코드를 고치는 PR에서 합니다([요구 사항](docs/requirements.md) 4절 남은 일).
+- 내 컴퓨터의 크롬으로 돌리려면 환경 변수 `CHROME_PATH`에 크롬 경로를 줍니다. `npm test`와 `npm run screenshots` 모두 받습니다.
+
+```bash
+CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm test
+```
+
+  Windows(PowerShell)는 `$env:CHROME_PATH="C:\Program Files\Google\Chrome\Application\chrome.exe"; npm test`입니다.
+- 점검을 시작하면 첫 줄에 `브라우저: …`로 어떤 브라우저로 도는지 보여 줍니다. 컴퓨터나 개발 환경에 따라 `CHROME_PATH`가 이미 정해져 있을 수 있으니, 기준 브라우저로 돌리려면 `CHROME_PATH`를 비우고 돌립니다(macOS·리눅스: `env -u CHROME_PATH npm test`).
 - 완전한 데스크톱 크롬에서는 "카카오톡(…): 자동 전환은 한 번만 시도한다" 점검 2개가 실패할 수 있습니다. 데스크톱 크롬은 사용자가 누르지 않은 외부 앱 주소(`kakaotalk://`, `intent://`) 이동을 막거나 허락 창을 띄우기 때문이며, 앱의 문제가 아니라 점검 환경의 차이입니다. 실제 카카오톡 안에서는 카카오톡 앱이 이 주소를 직접 처리합니다(아이폰 실기기 확인 완료).
 
 그 밖의 도구: `node tools/make-qr.mjs`(접속 QR), `node tools/make-icons.mjs`(아이콘 PNG), `node tools/make-guide-svgs.mjs`(안내 그림).

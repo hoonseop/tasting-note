@@ -423,7 +423,7 @@ export async function hostShareView(key) {
       missing.length ? null : h('button', {
         type: 'button', class: 'btn btn-primary', id: 'show-answers',
         onclick: (e) => {
-          if (!confirm('참석자 모두 기록을 마쳤나요? 정답을 받은 뒤에는 기록을 고칠 수 없어요.')) return;
+          if (!confirm('참석자 모두 기록을 마쳤나요? 정답을 받은 뒤에는 산도·타닌·바디·품종을 고칠 수 없어요.')) return;
           e.currentTarget.remove();
           const payload = encodeReveal(m);
           revealArea.replaceChildren(

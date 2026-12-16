@@ -155,7 +155,7 @@ export async function noteDetailView(id) {
   const n = L.enrich(raw);
   const aromaList = [...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])];
   const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
-  const locked = n.blind && meeting && meeting.result; // 채점한 블라인드 기록은 고칠 수 없다
+  const locked = n.blind && meeting && meeting.result; // 채점한 블라인드 기록: 산도·타닌·바디·품종만 고칠 수 없다
   // 공개된 모임 잔: 내가 생각한 품종과 실제 품종을 나란히
   let actualGrape = '';
   if (n.blind && meeting && meeting.answers && meeting.answers[n.glass]) {
@@ -203,13 +203,14 @@ export async function noteDetailView(id) {
       row('실제 품종', actualGrape),
       row('음식과 함께', n.food),
     ),
+    locked ? h('p', { class: 'muted', id: 'locked-note' }, '정답을 받은 뒤에는 산도·타닌·바디·품종을 고칠 수 없어요.') : null,
     meeting ? h('a', { class: 'btn btn-ghost', href: `#/meeting/${meeting.key}` }, `${meeting.label || '모임'} 화면으로`) : null,
 
     h('h2', {}, '이 기록 보관하기'),
     shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { saveLabel: '사진으로 저장하기' }),
 
     h('div', { class: 'bottom-actions row' },
-      locked ? null : h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
+      h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
       h('button', {
         type: 'button', class: 'btn btn-danger',
         onclick: async () => {

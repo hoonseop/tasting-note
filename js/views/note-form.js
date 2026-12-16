@@ -7,8 +7,10 @@ import { COUNTRIES, emptyLabel, normalizeNote, vintageError, toGrapeKey, hasLabe
 import { getMeeting, meetingNotes, notesByGlass, glassName, recentMeeting } from '../meetings.js';
 import { colorLabel } from '../labels.js';
 
-// 블라인드에서 타닌을 묻지 않고 채점에서도 빼는 색(docs/requirements.md 2-3 결정 10)
+// 블라인드에서 타닌을 묻지 않고 채점에서도 빼는 색(docs/requirements.md 1절 [2단계] 블라인드)
 const BLIND_NO_TANNIN = ['white', 'sparkling', 'rose'];
+// 채점한 블라인드 기록에서 고칠 수 없는 칸(채점 대상)
+const SCORED_KEYS = ['acidity', 'tannin', 'body', 'grape', 'grapeOther'];
 
 function emptyNote() {
   return {
@@ -29,6 +31,7 @@ export async function noteFormView(editId, mk = null) {
   let d;
   let meeting = null;
   let remember = true; // 최근 이름 목록에 넣을지(블라인드 잔, 공개 전 잔은 넣지 않음)
+  let scoredLock = null; // 채점한 블라인드 기록: 채점 대상(산도·타닌·바디·품종)은 고칠 수 없다
   if (editId) {
     const n = await notes.get(editId);
     if (!n) { go('#/notes'); return; }
@@ -36,8 +39,9 @@ export async function noteFormView(editId, mk = null) {
     if (d.meetingKey) {
       meeting = await getMeeting(d.meetingKey);
       remember = !d.blind && !d.pendingName;
-      // 정답을 받아 채점한 블라인드 기록은 고칠 수 없다
-      if (d.blind && meeting && meeting.result) { toast('정답을 받은 블라인드 기록은 고칠 수 없어요.'); go(`#/note/${editId}`); return; }
+      if (d.blind && meeting && meeting.result) {
+        scoredLock = Object.fromEntries(SCORED_KEYS.map((k) => [k, n[k] ?? null]));
+      }
     }
   } else if (mk) {
     meeting = await getMeeting(mk.key);
@@ -74,23 +78,27 @@ export async function noteFormView(editId, mk = null) {
   const noTannin = () => tanninMode(d.color) === 'hidden' || (d.blind && BLIND_NO_TANNIN.includes(d.color));
   // 모임 잔에서 쓸 때는 이름·종류·날짜를 이미 알고 있으니 건너뛴다
   const glassTitle = inMeeting ? `${d.name} · ${colorLabel(d.color)}` : '';
+  // 모임 잔 기록을 고칠 때는 이름 단계를 건너뛰므로, 라벨 정보만 고치는 단계를 따로 둔다(이름은 고치지 않음).
+  // 일반 시음은 이름이 공개된 잔, 블라인드는 정답을 받은 뒤에만.
+  const labelEdit = !!editId && inMeeting && (d.blind ? !!(meeting && meeting.result) : !d.pendingName);
 
   // ---- 단계 정의 ----
   const steps = [
     { key: 'name', title: '어떤 와인인가요?', skip: () => inMeeting, required: () => d.name.trim() !== '', validate: () => vintageError(d.vintage), render: stepName },
     { key: 'color', title: '와인 종류를 골라 주세요', skip: () => inMeeting, required: () => !!d.color, render: stepColor },
     { key: 'date', title: '언제 마셨나요?', skip: () => inMeeting, render: stepDate },
+    { key: 'label', title: '라벨 정보', skip: () => !labelEdit, validate: () => vintageError(d.vintage), render: stepLabel },
     { key: 'depth', group: '외관', title: '색이 얼마나 진한가요?', render: () => single('depth', DEPTHS, help.depth) },
     { key: 'hue', group: '외관', title: '어떤 색인가요?', render: () => single('hue', huesFor(d.color), help.hue) },
     { key: 'noseIntensity', group: '향', title: '향이 얼마나 강한가요?', render: () => single('noseIntensity', NOSE_INTENSITY, help.noseIntensity) },
     { key: 'aromas', group: '향', title: '어떤 향이 나나요?', render: stepAromas },
     ...SCALES.map((s) => ({
       key: s.id, group: '맛', title: `${s.label}는 어떤가요?`,
-      skip: () => s.id === 'tannin' && noTannin(),
+      skip: () => (s.id === 'tannin' && noTannin()) || (scoredLock && SCORED_KEYS.includes(s.id)),
       render: () => single(s.id, s.options, help[s.id],
         s.id === 'tannin' && tanninMode(d.color) === 'optional' ? '로제·스위트 와인은 떫은맛이 없을 수 있어요. 느껴지지 않으면 고르지 말고 다음을 누르세요.' : null),
     })),
-    { key: 'grape', title: d.blind ? '이 잔의 품종은 무엇일까요?' : '내가 생각한 품종은?', render: stepGrape },
+    { key: 'grape', title: d.blind ? '이 잔의 품종은 무엇일까요?' : '내가 생각한 품종은?', skip: () => !!scoredLock, render: stepGrape },
     { key: 'food', title: '음식과 함께 마셔 보니 어땠나요?', render: stepFood },
     { key: 'comment', title: '한 줄 소감과 마음에 든 정도', render: stepComment, last: true },
   ];
@@ -148,6 +156,7 @@ export async function noteFormView(editId, mk = null) {
       id: d.id || newId(), createdAt: d.createdAt || now, updatedAt: now,
     });
     if (noTannin()) note.tannin = null;
+    if (scoredLock) Object.assign(note, scoredLock); // 채점 대상은 받은 그대로 둔다
     await notes.put(note);
     if (remember) await settings.rememberWine(note);
     if (!editId) await meta.remove('draft');
@@ -184,6 +193,15 @@ export async function noteFormView(editId, mk = null) {
         }, w.name))),
       ] : null,
       labelBox,
+    ];
+  }
+
+  // 모임 잔 기록 고치기: 라벨 정보만
+  function stepLabel() {
+    return [
+      h('p', { class: 'muted' }, '와인 이름은 고칠 수 없어요.'),
+      scoredLock ? h('p', { class: 'notice', id: 'locked-note' }, '정답을 받은 뒤에는 산도·타닌·바디·품종을 고칠 수 없어요.') : null,
+      labelSection(true),
     ];
   }
 
