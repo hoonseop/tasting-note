@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>와인 시음 노트 — 주최자 안내</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<main>
+  <h1>와인 시음 노트 — 주최자 안내</h1>
+  <p class="lead">사이트를 켜고, 참석자에게 알리고, 기록을 되살리도록 돕는 방법입니다.</p>
+
+  <h2>1. 사이트 켜기 (첫 PR을 합친 뒤 한 번만)</h2>
+  <img class="fig" src="img/pages-settings.svg" alt="저장소 Settings, Pages, Deploy from a branch, main과 / (root), Save 순서로 누릅니다.">
+  <ol>
+    <li>GitHub에서 <b>hoonseop/tasting-note</b> 저장소를 엽니다.</li>
+    <li>위쪽 메뉴의 <b>Settings</b>를 누릅니다.</li>
+    <li>왼쪽 목록에서 <b>Pages</b>를 누릅니다.</li>
+    <li><b>Source</b>에서 <b>Deploy from a branch</b>를 고릅니다.</li>
+    <li><b>Branch</b>는 <b>main</b>, 폴더는 <b>/ (root)</b>로 고르고 <b>Save</b>를 누릅니다.</li>
+    <li>1~2분 뒤 <span class="url">https://hoonseop.github.io/tasting-note/</span> 가 열리면 완료입니다. Pages 화면 위쪽에도 주소가 표시됩니다.</li>
+  </ol>
+  <p class="muted">이후에는 PR을 합칠 때마다 자동으로 새 버전이 올라갑니다. 참석자 휴대폰에는 "새 버전이 있습니다"가 뜹니다.</p>
+
+  <h2>2. 참석자에게 알리기</h2>
+  <ol>
+    <li>단체방에 앱 주소와 참석자 안내 주소를 함께 올립니다.<br>
+      앱: <code>https://hoonseop.github.io/tasting-note/</code><br>
+      안내: <code>https://hoonseop.github.io/tasting-note/docs/attendee-guide.html</code></li>
+    <li>모임 장소에서는 접속 QR(<code>qr/tasting-note.png</code>)을 인쇄하거나 화면에 띄워 둡니다. 처음 접속할 때는 휴대폰 카메라로 읽어도 됩니다.</li>
+    <li>첫 모임에서 <b>홈 화면 추가</b>를 함께 해 보세요. 특히 아이폰은 첫 기록 전에 해야 합니다.</li>
+  </ol>
+
+  <h2>3. 그날 와인 목록·정답 QR과 코드 보내기 (2단계에서 추가)</h2>
+  <div class="box">
+    <p>모임 당일 와인 목록과 블라인드 정답을 보내는 기능은 <b>2단계</b>에서 만듭니다. 1단계에는 아직 없습니다.</p>
+  </div>
+  <ul>
+    <li>주최자 화면에서 그날 와인 목록을 입력하면 <b>QR</b>과 <b>코드</b>가 만들어집니다. 참석자는 휴대폰 카메라가 아니라 <b>앱 안의 'QR 찍기'</b>로 읽습니다(홈 화면 앱과 브라우저의 저장 공간이 따로라서).</li>
+    <li>블라인드 회차는 잔 정보와 정답을 <b>짧은 코드</b>로 불러 줄 수 있습니다. 이름이 든 목록은 QR이나 단체방에 붙여 넣는 <b>긴 코드</b>로 보냅니다.</li>
+    <li>와인 목록, 블라인드 정답, 가격은 저장소에 넣지 않습니다. 당일 QR·코드로만 보냅니다.</li>
+  </ul>
+
+  <h2>4. 기록 되살리기 돕기</h2>
+  <h3>휴대폰을 바꿨거나 기록이 사라졌을 때</h3>
+  <ol>
+    <li>참석자의 카카오톡 <b>나와의 채팅</b>에서 <code>winenote-backup-날짜.txt</code> 파일을 찾습니다(설정 → 전체 기록 보관하기로 보낸 파일).</li>
+    <li>파일을 눌러 휴대폰에 저장합니다. 아이폰은 파일을 연 뒤 <b>공유 → 파일에 저장</b>을 누릅니다.</li>
+    <li>앱에서 <b>설정 → 그 밖의 기능 → 보관한 기록 되살리기 → 보관 파일 고르기</b>로 그 파일을 고릅니다. 처음 여는 휴대폰이면 첫 화면의 <b>예전에 보관한 기록이 있어요</b>를 눌러도 됩니다.</li>
+    <li>이미 있는 기록은 지워지지 않고, 같은 기록은 더 최근 것으로 남습니다.</li>
+  </ol>
+  <h3>아이폰 Safari에서 쓴 기록을 홈 화면 아이콘으로 옮길 때</h3>
+  <ol>
+    <li><b>Safari</b>로 앱을 열고 <b>설정 → 전체 기록 보관하기 → 파일로 저장하기</b>를 누릅니다(또는 카카오톡 나와의 채팅으로 보내기).</li>
+    <li><b>홈 화면의 와인 노트 아이콘</b>으로 앱을 엽니다.</li>
+    <li>첫 화면의 <b>예전에 보관한 기록이 있어요</b>(이미 별칭을 적었다면 설정 → 그 밖의 기능 → 보관한 기록 되살리기)에서 방금 저장한 파일을 고릅니다.</li>
+  </ol>
+  <p class="muted">이미지 카드(사진)는 보기용이라 되살리기에 쓸 수 없습니다. 되살리기는 전체 보관 파일로만 됩니다.</p>
+
+  <h2>5. 내용 고치기와 새 버전</h2>
+  <ul>
+    <li>회차 날짜(<code>data/sessions.json</code>), 용어집(<code>data/glossary.json</code>, 회차마다 5개), 품종 카드, 아로마 칩, 설명 문장은 모두 <code>data/</code> 폴더에 있습니다. 고치는 방법은 README를 보세요.</li>
+    <li>PR마다 <code>sw.js</code>의 버전 번호를 올립니다. 참석자는 "새 버전이 있습니다" → <b>새로고침</b>을 누르면 됩니다.</li>
+    <li>실제 휴대폰 확인 항목은 <code>docs/device-checklist.md</code>에 있습니다.</li>
+  </ul>
+</main>
+</body>
+</html>

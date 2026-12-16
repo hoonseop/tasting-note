@@ -1,0 +1,196 @@
+// 기록 목록, 기록 보기, 저장 완료 화면
+import { h, mount, go, topbar, stars, formatDate, loadData, toast } from '../ui.js';
+import { SCALES, colorLabel, hueLabel, DEPTHS, NOSE_INTENSITY } from '../labels.js';
+import { notes } from '../db.js';
+import { noteCard, sessionCard, shareButtons } from '../share.js';
+import { stamp } from '../backup.js';
+
+// 파일 이름은 영문으로 (한글 이름을 버리는 브라우저가 있음)
+const cardName = (kind) => `winenote-${kind}-${stamp()}-${Date.now().toString(36).slice(-4)}.png`;
+import { homeGuideCard } from './guides.js';
+
+async function lookups() {
+  const [aromas, varieties, sessions] = await Promise.all([loadData('aromas'), loadData('varieties'), loadData('sessions')]);
+  const aromaMap = {};
+  for (const lv of aromas.levels) for (const g of lv.groups) for (const c of g.chips) aromaMap[c.id] = c.label;
+  const grapeMap = Object.fromEntries(varieties.varieties.map((v) => [v.id, v.name]));
+  const sessionMap = Object.fromEntries(sessions.sessions.map((s) => [s.id, s.label]));
+  const enrich = (n) => ({
+    ...n,
+    grapeLabel: n.grape === 'other' ? (n.grapeOther ? `기타(${n.grapeOther})` : '기타') : (grapeMap[n.grape] || ''),
+    sessionLabel: sessionMap[n.session] || '',
+  });
+  return { aromaLabel: (id) => aromaMap[id] || id, enrich, sessions: sessions.sessions, varieties: varieties.varieties };
+}
+
+
+
+function noteItem(n) {
+  return h('a', { class: 'note-item', href: `#/note/${n.id}` },
+    h('span', { class: 'dot', 'data-color': n.color }),
+    h('span', { class: 'note-main' },
+      h('span', { class: 'note-name' }, n.name),
+      h('span', { class: 'note-sub' }, `${formatDate(n.date)} · ${colorLabel(n.color)}` + (n.grapeLabel ? ` · ${n.grapeLabel}` : '')),
+    ),
+    h('span', { class: 'note-stars', 'aria-label': `별 ${n.rating || 0}개` }, stars(n.rating)),
+  );
+}
+
+export async function notesView(mode = 'date') {
+  const L = await lookups();
+  const all = (await notes.all()).map(L.enrich).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt - a.createdAt));
+
+  const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: '이름, 향, 소감으로 찾기', 'aria-label': '기록 찾기' });
+  const listBox = h('div', { class: 'note-list' });
+
+  const tabs = h('div', { class: 'tabs', role: 'tablist' },
+    [['date', '날짜순'], ['session', '회차별'], ['grape', '품종별']].map(([id, label]) => h('a', {
+      class: 'tab' + (mode === id ? ' active' : ''), role: 'tab', 'aria-selected': String(mode === id), href: `#/notes/${id}`,
+    }, label)),
+  );
+
+  const matches = (n, q) => {
+    if (!q) return true;
+    const hay = [n.name, n.comment, n.food, n.grapeLabel, n.sessionLabel, colorLabel(n.color), ...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])].join(' ').toLowerCase();
+    return hay.includes(q.toLowerCase());
+  };
+
+  function draw() {
+    const q = search.value.trim();
+    const list = all.filter((n) => matches(n, q));
+    if (!all.length) {
+      listBox.replaceChildren(h('p', { class: 'empty' }, '아직 기록이 없어요.'), h('a', { class: 'btn btn-primary', href: '#/new' }, '＋ 첫 기록 쓰기'));
+      return;
+    }
+    if (!list.length) { listBox.replaceChildren(h('p', { class: 'empty' }, '찾는 기록이 없어요.')); return; }
+
+    if (mode === 'session') {
+      const groups = [...L.sessions.map((s) => ({ key: s.id, title: s.label })), { key: null, title: '모임 밖에서 마신 와인' }];
+      listBox.replaceChildren(...groups.flatMap((g) => {
+        const items = list.filter((n) => (n.session || null) === g.key);
+        if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
+        const shareHolder = h('div');
+        return h('section', { class: 'group' },
+          h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)),
+          items.map(noteItem),
+          g.key ? h('button', {
+            type: 'button', class: 'btn btn-secondary',
+            onclick: (e) => {
+              e.currentTarget.remove();
+              shareHolder.replaceChildren(shareButtons(sessionCard(`${g.title} 기록`, items), cardName('session'), { saveLabel: '사진으로 저장하기' }));
+            },
+          }, '이 회차 기록을 한 장으로 보관하기') : null,
+          shareHolder,
+        );
+      }));
+    } else if (mode === 'grape') {
+      const groups = [...L.varieties.map((v) => ({ key: v.id, title: v.name })), { key: 'other', title: '기타' }, { key: null, title: '품종을 고르지 않음' }];
+      listBox.replaceChildren(...groups.flatMap((g) => {
+        const items = list.filter((n) => (n.grape || null) === g.key);
+        if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
+        return h('section', { class: 'group' }, h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)), items.map(noteItem));
+      }));
+    } else {
+      listBox.replaceChildren(...list.map(noteItem));
+    }
+  }
+  search.addEventListener('input', draw);
+
+  mount(topbar('내 기록', '#/'), h('main', { class: 'page' },
+    h('h1', {}, '내 기록'),
+    tabs,
+    search,
+    listBox,
+  ));
+  draw();
+}
+
+function row(label, value) {
+  if (value === '' || value === null || value === undefined) return null;
+  return h('div', { class: 'detail-row' }, h('dt', {}, label), h('dd', {}, value));
+}
+
+function scaleBar(v) {
+  return h('span', { class: 'scale-bar', 'aria-hidden': 'true' }, [0, 1, 2].map((i) => h('span', { class: i <= v ? 'on' : '' })));
+}
+
+export async function noteDetailView(id) {
+  const L = await lookups();
+  const raw = await notes.get(id);
+  if (!raw) { go('#/notes'); return; }
+  const n = L.enrich(raw);
+  const aromaList = [...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])];
+
+  mount(topbar('기록 보기', '#/notes'), h('main', { class: 'page' },
+    h('h1', {}, n.name),
+    h('p', { class: 'lead' }, `${formatDate(n.date)} · ${colorLabel(n.color)}` + (n.sessionLabel ? ` · ${n.sessionLabel}` : '')),
+    h('p', { class: 'big-stars', 'aria-label': `별 ${n.rating || 0}개` }, stars(n.rating)),
+    n.comment ? h('p', { class: 'quote' }, n.comment) : null,
+
+    h('h2', {}, '외관'),
+    h('dl', { class: 'detail' },
+      row('진하기', n.depth != null ? DEPTHS[n.depth] : '-'),
+      row('색', hueLabel(n.hue) || '-'),
+    ),
+    h('h2', {}, '향'),
+    h('dl', { class: 'detail' },
+      row('강도', n.noseIntensity != null ? NOSE_INTENSITY[n.noseIntensity] : '-'),
+      row('느낀 향', aromaList.length ? aromaList.join(', ') : '-'),
+    ),
+    h('h2', {}, '맛'),
+    h('dl', { class: 'detail' },
+      SCALES.map((s) => {
+        const v = n[s.id];
+        if (s.id === 'tannin' && v == null && n.color !== 'red') return null;
+        return h('div', { class: 'detail-row' }, h('dt', {}, s.label), h('dd', {}, v != null ? [scaleBar(v), ' ', s.options[v]] : '-'));
+      }),
+    ),
+    h('dl', { class: 'detail' },
+      row('품종 추측', n.grapeLabel),
+      row('음식과 함께', n.food),
+    ),
+
+    h('h2', {}, '이 기록 보관하기'),
+    shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { saveLabel: '사진으로 저장하기' }),
+
+    h('div', { class: 'bottom-actions row' },
+      h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
+      h('button', {
+        type: 'button', class: 'btn btn-danger',
+        onclick: async () => {
+          if (!confirm('이 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.')) return;
+          await notes.remove(n.id);
+          toast('기록을 지웠어요.');
+          go('#/notes');
+        },
+      }, '지우기'),
+    ),
+  ));
+}
+
+export async function savedView(id) {
+  const L = await lookups();
+  const raw = await notes.get(id);
+  if (!raw) { go('#/'); return; }
+  const n = L.enrich(raw);
+  const isMeeting = !!n.session;
+
+  mount(h('main', { class: 'page' },
+    h('p', { class: 'done-mark', 'aria-hidden': 'true' }, '✓'),
+    h('h1', {}, '저장했어요'),
+    h('p', { class: 'lead' }, `"${n.name}" 기록이 이 휴대폰에 저장됐어요.`),
+
+    h('section', { class: 'notice notice-warn keep-notice', role: 'alert' },
+      h('strong', {}, isMeeting ? '오늘 기록을 따로 보관하세요.' : '기록을 따로 보관해 두면 안전해요.'),
+      h('p', {}, '휴대폰을 바꾸거나 오래 열지 않으면 기록이 사라질 수 있어요. 카카오톡 "나와의 채팅"으로 보내 두세요.'),
+    ),
+    shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { sendLabel: '이 기록 카카오톡으로 보내기', saveLabel: '사진으로 저장하기' }),
+    isMeeting ? h('a', { class: 'btn btn-secondary', href: '#/backup' }, '오늘까지 기록 전체 보관하기') : null,
+    isMeeting ? homeGuideCard() : null,
+
+    h('div', { class: 'bottom-actions' },
+      h('a', { class: 'btn btn-primary btn-xl', href: '#/new' }, '＋ 다음 잔 기록하기'),
+      h('a', { class: 'btn btn-ghost', href: '#/' }, '처음 화면으로'),
+    ),
+  ));
+}

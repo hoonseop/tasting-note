@@ -1,0 +1,337 @@
+// 자동 점검: node tests/run.cjs
+// 하위 경로(/tasting-note/)로 로컬 서버를 띄우고, 휴대폰 화면 크기로 주요 기능을 확인한다.
+// 테스트 데이터는 모두 가짜다(실명·실제 와인 목록 없음).
+const { chromium, devices } = require('playwright');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert/strict');
+
+const ROOT = path.resolve(__dirname, '..');
+const PHONE = { ...devices['Pixel 7'], deviceScaleFactor: 1 };
+const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 1 };
+
+const results = [];
+const external = [];
+let browser;
+
+async function startServer(dir, port) {
+  const { createServer } = await import(path.join(ROOT, 'tools', 'serve.mjs'));
+  const server = createServer(dir);
+  await new Promise((r) => server.listen(port, r));
+  return server;
+}
+
+async function newContext(opts = {}, base) {
+  const ctx = await browser.newContext({ ...PHONE, ...opts });
+  ctx.on('request', (r) => {
+    const u = r.url();
+    if (!u.startsWith(base) && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
+  });
+  return ctx;
+}
+
+async function watchErrors(page) {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  return errs;
+}
+
+async function onboard(page, base, nick = '포도알') {
+  await page.goto(base);
+  await page.getByRole('button', { name: '시작하기' }).click();
+  await page.fill('#nickname', nick);
+  await page.getByRole('button', { name: '다음' }).click();
+  await page.getByRole('button', { name: /나중에 할게요|계속하기/ }).click();
+  await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
+}
+
+// 기록 하나 쓰기. 각 단계(data-step)에 맞는 값을 고른다.
+async function writeNote(page, base, n) {
+  await page.goto(base + '#/new');
+  const seen = [];
+  for (let guard = 0; guard < 25; guard++) {
+    const step = await page.locator('main.step').getAttribute('data-step');
+    seen.push(step);
+    const pick = (name) => page.getByRole('radio', { name, exact: true }).click();
+    switch (step) {
+      case 'name': await page.fill('#wine-name', n.name); break;
+      case 'color': await pick(n.colorLabel); break;
+      case 'date':
+        if (n.date) await page.fill('#wine-date', n.date);
+        if (n.date) await page.locator('#wine-date').dispatchEvent('change');
+        break;
+      case 'depth': await pick('중간'); break;
+      case 'hue': if (n.hue) await pick(n.hue); break;
+      case 'noseIntensity': await pick('강함'); break;
+      case 'aromas':
+        for (const a of n.aromas || []) await page.getByRole('button', { name: a, exact: true }).click();
+        break;
+      case 'sweetness': await pick('드라이'); break;
+      case 'acidity': await pick('높음'); break;
+      case 'tannin': if (n.tannin) await pick(n.tannin); break;
+      case 'alcohol': await pick('중간'); break;
+      case 'body': await pick(n.body || '중간'); break;
+      case 'finish': await pick('중간'); break;
+      case 'grape': if (n.grape) await pick(n.grape); break;
+      case 'food': await page.fill('#food', n.food || ''); break;
+      case 'comment':
+        await page.fill('#comment', n.comment || '');
+        await page.getByRole('radio', { name: `별 ${n.rating || 3}개` }).click();
+        await page.getByRole('button', { name: '저장하기' }).click();
+        await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+        return seen;
+    }
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+  }
+  throw new Error('기록 단계가 끝나지 않음: ' + seen.join(','));
+}
+
+async function test(name, fn) {
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true, ms: Date.now() - t0 });
+    console.log(`✔ ${name}`);
+  } catch (e) {
+    results.push({ name, ok: false, error: e.message });
+    console.log(`✘ ${name}\n   ${e.stack}`);
+  }
+}
+
+async function waitForController(page) {
+  await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(async () => {
+    // 첫 방문에서는 새로 불러와야 제어가 시작되는 경우가 있다
+    await page.reload();
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 });
+  });
+}
+
+(async () => {
+  browser = await chromium.launch();
+  const PORT = 8123;
+  const base = `http://localhost:${PORT}/tasting-note/`;
+  const server = await startServer(ROOT, PORT);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tn-test-'));
+
+  await test('하위 경로에서 열리고 아이콘·설정 파일·데이터가 모두 응답한다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    await page.getByRole('heading', { name: /환영/ }).waitFor();
+    const status = await page.evaluate(async () => {
+      const m = await (await fetch('./manifest.webmanifest')).json();
+      const urls = ['./manifest.webmanifest', './sw.js', ...m.icons.map((i) => i.src), './icons/apple-touch-icon.png', './data/aromas.json', './data/varieties.json', './data/glossary.json', './data/help.json', './data/sessions.json'];
+      const out = {};
+      for (const u of urls) out[u] = (await fetch(u)).status;
+      return { out, start: new URL(m.start_url, location.href).pathname, scope: new URL(m.scope, location.href).pathname };
+    });
+    for (const [u, s] of Object.entries(status.out)) assert.equal(s, 200, u);
+    assert.equal(status.start, '/tasting-note/');
+    assert.equal(status.scope, '/tasting-note/');
+    // 서비스 워커가 저장할 파일 목록이 모두 존재하는지
+    const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    const files = [...sw.matchAll(/'\.\/([^']*)'/g)].map((m) => m[1]).filter(Boolean);
+    for (const f of files) assert.ok(fs.existsSync(path.join(ROOT, f)), `sw.js 목록의 파일 없음: ${f}`);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('처음 실행: 별칭 안내 → 홈 화면 추가 안내 → 처음 화면', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    await page.getByRole('button', { name: '시작하기' }).click();
+    await page.getByText('실명 대신 별칭을 써 주세요').waitFor();
+    await page.getByRole('button', { name: '다음' }).click();
+    await page.getByText('별칭을 한 글자 이상').waitFor(); // 빈 별칭은 막는다
+    await page.fill('#nickname', '포도알');
+    await page.getByRole('button', { name: '다음' }).click();
+    await page.getByRole('heading', { name: '홈 화면에 추가해 주세요' }).waitFor();
+    await page.getByText('갤럭시 (크롬 또는 삼성 인터넷)').waitFor();
+    await page.getByRole('button', { name: '나중에 할게요' }).click();
+    await page.getByText('포도알님, 반가워요.').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  let backupPath;
+  await test('기록 쓰기·목록·검색·모아 보기, 화이트는 타닌 숨김, 로제는 타닌 선택 사항', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    const red = await writeNote(page, base, { name: '연습용 레드 A', colorLabel: '레드', hue: '루비', aromas: ['체리', '바닐라'], tannin: '높음', body: '묵직함', grape: '카베르네 소비뇽', food: '치즈와 먹으니 덜 떫었다', comment: '진하고 묵직하다', rating: 4, date: '2027-03-05' });
+    assert.ok(red.includes('tannin'));
+    const white = await writeNote(page, base, { name: '연습용 화이트 B', colorLabel: '화이트', hue: '레몬색', aromas: ['레몬', '풀'], grape: '소비뇽 블랑', comment: '상큼하다', rating: 5, date: '2027-03-05' });
+    assert.ok(!white.includes('tannin'), '화이트에 타닌 단계가 보임');
+    const rose = await writeNote(page, base, { name: '연습용 로제 C', colorLabel: '로제', hue: '연어색', comment: '가볍다', rating: 3 });
+    assert.ok(rose.includes('tannin'), '로제에 타닌 단계가 없음');
+    // 회차 날짜를 고르면 회차가 자동으로 선택되어 저장됨
+    await page.goto(base + '#/notes/session');
+    await page.getByRole('heading', { name: /5차 \(3월\)/ }).waitFor();
+    assert.equal(await page.locator('.group').first().locator('.note-item').count(), 2);
+    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '목록에 null 글자가 보임');
+    await page.goto(base + '#/notes/grape');
+    await page.getByRole('heading', { name: /소비뇽 블랑/ }).waitFor();
+    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '품종별 목록에 null 글자가 보임');
+    await page.goto(base + '#/notes/date');
+    await page.fill('#search', '바닐라');
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('.note-item').count(), 1);
+    assert.match(await page.locator('.note-item').innerText(), /연습용 레드 A/);
+    // 기록 보기와 '이게 뭐예요?'
+    await page.locator('.note-item').first().click();
+    await page.getByRole('heading', { name: '연습용 레드 A' }).waitFor();
+    await page.getByText('치즈와 먹으니 덜 떫었다').waitFor();
+    // 이미지 카드 저장
+    const dl = page.waitForEvent('download');
+    await page.getByRole('button', { name: '사진으로 저장하기' }).click();
+    const d = await dl;
+    const png = path.join(tmp, 'card.png'); await d.saveAs(png);
+    const head = fs.readFileSync(png).subarray(0, 8).toString('hex');
+    assert.equal(head, '89504e470d0a1a0a', '이미지 카드가 PNG가 아님');
+    fs.copyFileSync(png, path.join(tmp, 'card-keep.png'));
+    // 전체 보관 파일
+    await page.goto(base + '#/backup');
+    const dl2 = page.waitForEvent('download');
+    await page.getByRole('button', { name: '파일로 저장하기' }).click();
+    const d2 = await dl2;
+    backupPath = path.join(tmp, d2.suggestedFilename() || 'backup.txt'); await d2.saveAs(backupPath);
+    assert.match(d2.suggestedFilename(), /^winenote-backup-\d{8}\.txt$/);
+    const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    assert.equal(data.notes.length, 3);
+    // 보관 후 '보관하지 않은 기록' 안내가 사라짐 (보관 표시가 기기에 기록된 뒤 뜨는 알림을 기다림)
+    await page.getByText('보관했어요.').waitFor();
+    await page.goto(base);
+    assert.equal(await page.getByText(/따로 보관하지 않은 기록/).count(), 0);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('보관 파일로 다른 휴대폰(빈 저장소)에 기록 되살리기', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    await page.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
+    await page.setInputFiles('#restore-file', backupPath);
+    await page.getByText('새로 들어온 기록 3개').waitFor();
+    await page.getByRole('button', { name: '기록 보러 가기' }).click();
+    await page.waitForURL(/#\/notes/);
+    await page.locator('.note-item').nth(2).waitFor();
+    assert.equal(await page.locator('.note-item').count(), 3);
+    // 같은 파일을 다시 넣어도 겹치지 않음
+    await page.goto(base + '#/restore');
+    await page.setInputFiles('#restore-file', backupPath);
+    await page.getByText('이미 있던 기록 3개').waitFor();
+    // 엉뚱한 파일은 거절
+    const bad = path.join(tmp, 'bad.txt'); fs.writeFileSync(bad, 'hello');
+    await page.setInputFiles('#restore-file', bad);
+    await page.getByText(/파일을 읽을 수 없어요/).waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('인터넷이 끊겨도 앱이 열리고 기록을 저장할 수 있다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await waitForController(page);
+    // 데이터 파일과 화면 파일이 모두 저장될 때까지 기다림
+    await page.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tasting-note-')));
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
+    await writeNote(page, base, { name: '오프라인 연습 와인', colorLabel: '화이트', aromas: ['사과'], comment: '전파 없이 저장', rating: 4 });
+    await page.goto(base + '#/varieties');
+    await page.getByRole('link', { name: /네비올로/ }).waitFor();
+    await page.goto(base + '#/glossary');
+    await page.getByText('타닌', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: '5차 (3월)' }).waitFor(); // 용어집 회차 표기
+    await page.goto(base + '#/notes');
+    await page.getByText('오프라인 연습 와인').waitFor();
+    await ctx.setOffline(false);
+    assert.deepEqual(errs.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e)), []);
+    await ctx.close();
+  });
+
+  await test('새 버전을 올리면 "새 버전이 있습니다" 안내와 새로고침 버튼이 뜬다', async () => {
+    // 저장소 사본을 다른 포트로 띄우고, 사본의 버전 번호만 바꿔 본다
+    const copy = path.join(tmp, 'site');
+    fs.cpSync(ROOT, copy, { recursive: true, filter: (s) => !/node_modules|\.git$|\.git\//.test(s) });
+    const P2 = 8124; const base2 = `http://localhost:${P2}/tasting-note/`;
+    const s2 = await startServer(copy, P2);
+    const ctx = await newContext({}, base2); const page = await ctx.newPage();
+    await onboard(page, base2);
+    await waitForController(page);
+    await page.goto(base2 + '#/settings');
+    await page.getByText('버전 0.1.1').waitFor();
+    const swPath = path.join(copy, 'sw.js');
+    fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
+    await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
+    await Promise.all([
+      page.waitForEvent('load', { timeout: 15000 }), // 새로고침을 누르면 새 버전으로 다시 불러온다
+      page.getByRole('button', { name: '새로고침' }).click(),
+    ]);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.goto(base2 + '#/settings');
+    await page.getByText('버전 9.9.9').waitFor({ timeout: 15000 });
+    assert.equal(await page.getByText('새 버전이 있습니다.').count(), 0);
+    await ctx.close();
+    await new Promise((r) => s2.close(r));
+  });
+
+  await test('카카오톡 안에서 열면 바깥 브라우저 안내(갤럭시·아이폰 그림)가 나온다', async () => {
+    const ua = PHONE.userAgent + ' KAKAOTALK 10.4.5';
+    const ctx = await newContext({ userAgent: ua }, base); const page = await ctx.newPage();
+    const navs = [];
+    page.on('request', (r) => navs.push(r.url()));
+    page.on('framenavigated', (f) => navs.push(f.url()));
+    await page.goto(base);
+    await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
+    await page.getByText('다른 브라우저로 열기', { exact: false }).first().waitFor();
+    await page.getByText('Safari로 열기', { exact: false }).first().waitFor();
+    assert.equal(await page.locator('img.guide-img').count(), 2);
+    for (const img of await page.locator('img.guide-img').all()) assert.ok(await img.evaluate((i) => i.complete && i.naturalWidth > 0), '안내 그림이 안 보임');
+    await ctx.close();
+  });
+
+  await test('아이폰 사파리: 첫 기록 전에 홈 화면 추가를 강하게 권하고 "나중에"로 넘어갈 수 있다', async () => {
+    const ctx = await newContext({ ...IPHONE }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    await page.getByRole('button', { name: '시작하기' }).click();
+    await page.fill('#nickname', '포도알');
+    await page.getByRole('button', { name: '다음' }).click();
+    await page.getByText('아이폰 (Safari)').waitFor();
+    await page.getByRole('button', { name: '나중에 할게요' }).click();
+    await page.getByRole('button', { name: /새 기록 쓰기/ }).click();
+    await page.getByText('아이폰은 꼭 먼저 해 주세요.').waitFor();
+    await page.getByRole('button', { name: '나중에 할게요' }).click();
+    await page.locator('main.step[data-step="name"]').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('글자 크기 키우기가 바로 적용되고 다시 열어도 유지된다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage();
+    await onboard(page, base);
+    await page.goto(base + '#/settings');
+    const before = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    await page.getByRole('radio', { name: '아주 크게' }).click();
+    await page.waitForTimeout(200);
+    await page.reload();
+    await page.getByRole('heading', { name: '설정' }).waitFor();
+    const after = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    assert.ok(after > before, `${before} → ${after}`);
+    await ctx.close();
+  });
+
+  await test('외부 주소로 나간 요청이 0건이다', async () => {
+    assert.deepEqual(external, []);
+  });
+
+  await new Promise((r) => server.close(r));
+  await browser.close();
+
+  const ok = results.filter((r) => r.ok).length;
+  console.log(`\n${ok} / ${results.length} 통과, 외부 요청 ${external.length}건`);
+  fs.writeFileSync(path.join(tmp, 'results.json'), JSON.stringify({ results, external }, null, 1));
+  console.log('결과 파일:', path.join(tmp, 'results.json'));
+  process.exit(ok === results.length ? 0 : 1);
+})();
