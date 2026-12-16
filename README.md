@@ -75,10 +75,10 @@ js/
     host.js              주최자 화면(회차 만들기, 보내기, 정답, 키트 배치)
 data/
   sessions.json          모임 회차(이름, 날짜)
-  glossary.json          용어집 (초안)
-  varieties.json         품종 카드 8장 (초안)
-  aromas.json            아로마 칩 (초안)
-  help.json              '이게 뭐예요?' 설명 (초안)
+  glossary.json          용어집
+  varieties.json         품종 카드 8장
+  aromas.json            아로마 칩
+  help.json              '이게 뭐예요?' 설명
 icons/                   앱 아이콘(PNG)과 원본 SVG
 img/guide/               안내 그림(SVG)
 qr/tasting-note.png      접속 주소 QR
@@ -119,7 +119,7 @@ tests/                   자동 점검(배포에는 필요 없음)
 
 ## 버전 올리는 방법 (PR마다)
 
-1. `sw.js` 맨 위의 `const VERSION = '0.2.1';` 숫자를 올립니다(예: `0.2.2`, 기능이 크면 `0.3.0`). 문서(`docs/`, `README.md`)만 고친 PR은 올리지 않아도 됩니다.
+1. `sw.js` 맨 위의 `const VERSION = '0.2.2';` 숫자를 올립니다(예: `0.2.3`, 기능이 크면 `0.3.0`). 문서(`docs/`, `README.md`)만 고친 PR은 올리지 않아도 됩니다.
 2. 새 파일을 추가했다면 `sw.js`의 `FILES` 목록에도 넣습니다(자동 점검이 빠진 파일을 잡아냅니다).
 3. 합쳐지면 참석자 휴대폰에 "새 버전이 있습니다"가 뜨고, '새로고침'을 누르면 바뀝니다. 설정 화면 맨 아래에서 현재 버전을 볼 수 있습니다.
 
@@ -137,10 +137,10 @@ tests/                   자동 점검(배포에는 필요 없음)
   ```
   `round`는 차수 번호입니다(`sessions.json`의 `no`, 2027년은 5~8차).
 - **품종 카드** (`data/varieties.json`): `structure`의 값은 0·1·2 단계(낮음·중간·높음 등)이고 `[최소, 최대]`로 범위를 적습니다. `tannin`이 `null`이면 '해당 없음'.
-- **아로마 칩** (`data/aromas.json`): `id`는 기존 기록이 쓰므로 바꾸지 말고, `label`(이름)만 고치거나 새 칩을 추가합니다.
+- **아로마 칩** (`data/aromas.json`): `id`는 기존 기록이 쓰므로 바꾸지 말고, `label`(이름)이나 묶음만 고치거나 새 칩을 새 `id`로 추가합니다. 칩을 빼면 그 칩을 고른 예전 기록에 향 이름이 보이지 않으므로 빼지 않습니다. 낯선 칩에는 `"help": "설명"`을 붙이면 향 단계에 '이게 뭐예요?'가 생깁니다(예: 휘발유, 타르).
 - **설명** (`data/help.json`): '이게 뭐예요?' 문장.
 
-`glossary`·`varieties`·`aromas`·`help`의 내용은 **초안**이며 주최자 검토가 필요합니다.
+`glossary`·`varieties`·`aromas`·`help`의 내용은 2026-12-16에 주최자 검토를 마쳤습니다.
 
 ## 모임 코드의 형식 (형식 버전 1)
 

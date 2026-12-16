@@ -431,6 +431,68 @@ async function waitForController(page) {
     await new Promise((r) => s4.close(r));
   });
 
+  await test(`아로마 칩: v0.2.1에서 고른 향이 ${APP_VERSION}의 바뀐 이름·묶음으로 그대로 보이고, 새 칩과 휘발유·타르 설명이 있다`, async () => {
+    // v0.2.1(main 24b01cc) 사이트에서 이름·묶음이 바뀌는 칩을 골라 기록하고, 같은 주소에 새 버전을 올린다
+    const site = path.join(tmp, 'site-upgrade-aromas');
+    fs.mkdirSync(site);
+    require('child_process').execSync(`git -C "${ROOT}" archive 24b01cc | tar -x -C "${site}"`);
+    const P5 = 8129; const base5 = `http://localhost:${P5}/tasting-note/`;
+    const s5 = await startServer(site, P5);
+    const ctx = await newContext({}, base5); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base5, '향사람');
+    await writeNote(page, base5, { name: '가상 와인 향', colorLabel: '레드', aromas: ['블랙커런트', '민트', '버섯', '꿀', '젖은 흙'], tannin: '높음', comment: '옛 칩', rating: 3 });
+    await waitForController(page);
+    const before = (await page.evaluate(async () => (await import('./js/db.js')).notes.all()))[0];
+    assert.deepEqual([...before.aromas].sort(), ['blackcurrant', 'honey', 'mint', 'mushroom', 'wetearth']);
+    fs.cpSync(ROOT, site, { recursive: true, filter: (x) => !/node_modules|\.git$|\.git\//.test(x) });
+    await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '새로고침' }).click()]);
+    await page.goto(base5 + '#/settings');
+    await page.getByText('버전 ' + APP_VERSION).waitFor();
+    // 기록 보기: 바뀐 이름으로 보인다
+    await page.goto(base5 + `#/note/${before.id}`);
+    const felt = await page.locator('.detail-row', { has: page.getByText('느낀 향', { exact: true }) }).locator('dd').innerText();
+    assert.deepEqual(felt.split(', ').sort(), ['꿀', '민트·유칼립투스', '버섯', '블랙커런트(카시스)', '젖은 흙'].sort());
+    // 고치기: 고른 칩이 새 묶음 안에서 선택된 채로 나온다
+    await page.getByRole('link', { name: '고치기' }).click();
+    for (let guard = 0; guard < 10 && await page.locator('main.step').getAttribute('data-step') !== 'aromas'; guard++) {
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+    }
+    const groups = await page.locator('.aroma-group h3').allInnerTexts();
+    assert.deepEqual(groups, ['과일', '꽃', '허브·향신료', '오크·바닐라·토스트', '버터', '빵·효모', '흙·버섯', '가죽·담배', '견과·꿀']);
+    const selected = await page.locator('.aroma-group .chip.selected').allInnerTexts();
+    assert.deepEqual(selected.sort(), ['꿀', '민트·유칼립투스', '버섯', '블랙커런트(카시스)', '젖은 흙'].sort());
+    assert.equal(await page.locator('.aroma-group', { has: page.getByRole('heading', { name: '흙·버섯' }) }).locator('.chip.selected').count(), 2);
+    for (const c of ['라임', '감초', '삼나무', '커피·초콜릿', '타르', '휘발유']) assert.equal(await page.getByRole('button', { name: c, exact: true }).count(), 1, c);
+    // 휘발유·타르의 '이게 뭐예요?'
+    const petrol = page.locator('.chip-help[data-chip="petrol"]');
+    await petrol.getByRole('button', { name: '이게 뭐예요?' }).click();
+    assert.equal(await petrol.locator('.help-text').innerText(), '오래 숙성한 리슬링에서 나는 기름 같은 향이에요. 결점이 아니라 특징이에요.');
+    const tar = page.locator('.chip-help[data-chip="tar"]');
+    await tar.getByRole('button', { name: '이게 뭐예요?' }).click();
+    assert.equal(await tar.locator('.help-text').innerText(), '네비올로에서 나는 아스팔트나 감초 같은 진하고 어두운 향이에요.');
+    assert.equal(await page.locator('.chip-help').count(), 2);
+    // 새 칩을 더해 저장하면 예전 칩은 그대로 남는다
+    await page.getByRole('button', { name: '휘발유', exact: true }).click();
+    for (let guard = 0; guard < 15; guard++) {
+      if (await page.locator('main.step').getAttribute('data-step') === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+    }
+    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+    const after = await page.evaluate(async (id) => (await import('./js/db.js')).notes.get(id), before.id);
+    assert.deepEqual([...after.aromas].sort(), [...before.aromas, 'petrol'].sort());
+    // 데이터: 칩 id가 겹치지 않고, v0.2.1의 칩 id가 모두 남아 있다
+    const now = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'aromas.json'), 'utf8'));
+    const old = JSON.parse(require('child_process').execSync(`git -C "${ROOT}" show 24b01cc:data/aromas.json`).toString());
+    const ids = (d) => d.levels.flatMap((l) => l.groups.flatMap((g) => g.chips.map((c) => c.id)));
+    assert.equal(new Set(ids(now)).size, ids(now).length, '칩 id가 겹침');
+    for (const id of ids(old)) assert.ok(ids(now).includes(id), `빠진 칩 ${id}`);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+    await new Promise((r) => s5.close(r));
+  });
+
   await test('인터넷이 끊겨도 앱이 열리고 기록을 저장할 수 있다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await onboard(page, base);
