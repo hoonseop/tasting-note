@@ -123,6 +123,25 @@ async function waitForController(page) {
   const server = await startServer(ROOT, PORT);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tn-test-'));
 
+  await test("참석자에게 보이는 이름은 '와인모임': 설명 문구가 맞고, 참석자에게 보이는 파일에 '인문학모임'이 없다", async () => {
+    // 사이트가 실제로 내보내는 설명
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), '와인모임 와인 시음 노트');
+    const manifest = await page.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
+    assert.equal(manifest.description, '와인모임 와인 시음 노트');
+    assert.deepEqual(errs, []);
+    await ctx.close();
+    // 참석자에게 보이는 파일: index.html, manifest, js, data, docs의 html·svg(안내 그림 img/도 함께 본다)
+    const list = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => re.test(f) && fs.statSync(path.join(ROOT, f)).isFile());
+    const files = ['index.html', 'manifest.webmanifest', ...list('js', /\.js$/), ...list('data', /\.json$/), ...list('docs', /\.(html|svg)$/), ...list('img', /\.svg$/)];
+    assert.ok(files.length > 30, files.length);
+    const found = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('인문학모임'));
+    assert.deepEqual(found, [], `'인문학모임'이 남은 파일: ${found.join(', ')}`);
+    // 카카오톡 보내기 그림의 대화방 이름
+    assert.ok(fs.readFileSync(path.join(ROOT, 'docs', 'img', 'share-kakao.svg'), 'utf8').includes('>와인모임<'));
+  });
+
   await test('하위 경로에서 열리고 아이콘·설정 파일·데이터가 모두 응답한다', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await page.goto(base);

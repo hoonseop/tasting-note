@@ -115,7 +115,7 @@ const guides = {
       + rect(sx + 18, sy + sh * 0.5 + 24, 46, 46, { fill: '#fee500', rx: 12 }) + `<ellipse cx="${sx + 41}" cy="${sy + sh * 0.5 + 45}" rx="14" ry="11" fill="#3a1d1d"/>`
       + text(sx + 41, sy + sh * 0.5 + 88, '카카오톡', { size: 12, anchor: 'middle' }) + mark(sx + 14, sy + sh * 0.5 + 20, 54, 76),
     (sx, sy, sw, sh) => text(sx + 12, sy + 30, '공유', { size: 16, weight: 800 })
-      + ['나와의 채팅', '인문학모임', '친구 1'].map((t, k) => text(sx + 16, sy + 76 + k * 40, t, { size: 15, weight: k === 0 ? 800 : 400 })).join('')
+      + ['나와의 채팅', '와인모임', '친구 1'].map((t, k) => text(sx + 16, sy + 76 + k * 40, t, { size: 15, weight: k === 0 ? 800 : 400 })).join('')
       + mark(sx + 8, sy + 54, sw - 16, 32) + rect(sx + 10, sy + sh - 50, sw - 20, 38, { fill: '#fee500', rx: 10 }) + text(sx + sw / 2, sy + sh - 25, '확인', { size: 15, weight: 700, anchor: 'middle' }),
   ], '카카오톡으로 보내기 → 카카오톡 → 나와의 채팅'),
 
