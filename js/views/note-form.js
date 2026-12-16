@@ -329,7 +329,7 @@ export async function noteFormView(editId, mk = null) {
 
   function stepAromas() {
     const sel = new Set(d.aromas);
-    const custom = h('input', { class: 'input', type: 'text', id: 'aroma-custom', maxlength: '20', placeholder: '예: 감초' });
+    const custom = h('input', { class: 'input', type: 'text', id: 'aroma-custom', maxlength: '20', placeholder: '예: 생강' });
     const customList = h('div', { class: 'chips' });
     const drawCustom = () => customList.replaceChildren(...d.aromaCustom.map((t) => h('button', {
       type: 'button', class: 'chip selected', 'aria-label': `${t} 지우기`,
@@ -362,6 +362,9 @@ export async function noteFormView(editId, mk = null) {
             }, c.label);
             return b;
           })),
+          // 낯선 칩(휘발유, 타르 등)은 데이터의 help로 '이게 뭐예요?'를 붙인다
+          g.chips.filter((c) => c.help).map((c) => h('div', { class: 'help-row chip-help', 'data-chip': c.id },
+            h('span', { class: 'muted small' }, `${c.label}: `), helpButton(c.help))),
         )),
       )),
       h('section', { class: 'aroma-level' },
