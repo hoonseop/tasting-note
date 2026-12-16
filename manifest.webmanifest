@@ -1,7 +1,7 @@
 {
   "name": "와인 시음 노트",
   "short_name": "와인 노트",
-  "description": "인문학모임 와인 시음 노트",
+  "description": "와인모임 와인 시음 노트",
   "lang": "ko",
   "id": "./",
   "start_url": "./",
