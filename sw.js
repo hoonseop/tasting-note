@@ -46,7 +46,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
   );
-  // 새 버전은 바로 바꾸지 않고, 사용자가 '새로고침'을 누를 때 바꾼다.
+  // 새 버전은 기다리지 않고 바로 바꾼다. 옛 버전이 열린 창이 남아 있어도 다음에 여는 화면부터 새 버전이 나온다.
+  // (옛 버전에 반복 버그가 있으면 사용자가 '새로고침'을 누를 틈이 없으므로, 기다리게 하면 고친 버전이 영영 안 들어온다.)
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

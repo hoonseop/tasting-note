@@ -24,10 +24,17 @@ export async function registerWorker() {
     });
   });
 
+  // 새 버전이 바로 자리를 넘겨받는다. 이 화면은 아직 옛 코드이므로 안내를 띄운다.
+  // (기록을 쓰던 중일 수 있어 강제로 다시 불러오지는 않는다. 처음 방문 때는 원래 일꾼이 없었으므로 안내하지 않는다.)
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading || !userAskedReload) return;
-    reloading = true;
-    location.reload();
+    if (userAskedReload) {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+      return;
+    }
+    if (hadController) showBanner();
   });
 
   // 앱으로 돌아올 때마다 새 버전 확인 (인터넷이 없으면 조용히 넘어감)

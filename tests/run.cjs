@@ -278,6 +278,34 @@ async function waitForController(page) {
     await new Promise((r) => s2.close(r));
   });
 
+  await test('옛 버전 창이 열려 있어도, 새 버전을 올리면 새로 여는 화면은 새로고침 없이 새 버전이다', async () => {
+    // 옛 버전에 반복 버그가 있으면 '새로고침'을 누를 틈이 없으므로, 새 버전이 기다리지 않고 들어와야 한다
+    const copy = path.join(tmp, 'site-skip');
+    fs.cpSync(ROOT, copy, { recursive: true, filter: (s) => !/node_modules|\.git$|\.git\//.test(s) });
+    const P3 = 8126; const base3 = `http://localhost:${P3}/tasting-note/`;
+    const s3 = await startServer(copy, P3);
+    const ctx = await newContext({}, base3); const oldTab = await ctx.newPage();
+    await onboard(oldTab, base3);
+    await waitForController(oldTab);
+    const swPath = path.join(copy, 'sw.js');
+    fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
+    // 옛 창은 연 채로 두고 새 버전을 받음
+    await oldTab.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await oldTab.waitForFunction(async () => {
+      const r = await navigator.serviceWorker.getRegistration();
+      if (!r.active || r.waiting || r.installing) return false;
+      return await new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = (e) => res(e.data.version === '9.9.9'); r.active.postMessage({ type: 'GET_VERSION' }, [ch.port2]); });
+    }, null, { timeout: 15000 });
+    // 옛 창에는 안내가 뜸
+    await oldTab.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
+    // 새로 여는 화면은 바로 새 버전
+    const newTab = await ctx.newPage();
+    await newTab.goto(base3 + '#/settings');
+    await newTab.getByText('버전 9.9.9').waitFor({ timeout: 15000 });
+    await ctx.close();
+    await new Promise((r) => s3.close(r));
+  });
+
   // 카카오톡 전환 시도(kakaotalk://, intent://)를 기록하는 도우미
   function trackHandoffs(page) {
     const list = [];
