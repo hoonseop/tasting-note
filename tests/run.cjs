@@ -26,7 +26,8 @@ async function newContext(opts = {}, base) {
   const ctx = await browser.newContext({ ...PHONE, ...opts });
   ctx.on('request', (r) => {
     const u = r.url();
-    if (!u.startsWith(base) && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
+    // 인터넷 주소(http/https)만 센다. kakaotalk://, intent:// 는 휴대폰 앱으로 넘기는 주소라 따로 확인한다.
+    if (/^https?:/.test(u) && !u.startsWith(base)) external.push(u);
   });
   return ctx;
 }
@@ -260,7 +261,7 @@ async function waitForController(page) {
     await onboard(page, base2);
     await waitForController(page);
     await page.goto(base2 + '#/settings');
-    await page.getByText('버전 0.1.1').waitFor();
+    await page.getByText('버전 0.1.2').waitFor();
     const swPath = path.join(copy, 'sw.js');
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
@@ -277,20 +278,97 @@ async function waitForController(page) {
     await new Promise((r) => s2.close(r));
   });
 
-  await test('카카오톡 안에서 열면 바깥 브라우저 안내(갤럭시·아이폰 그림)가 나온다', async () => {
-    const ua = PHONE.userAgent + ' KAKAOTALK 10.4.5';
-    const ctx = await newContext({ userAgent: ua }, base); const page = await ctx.newPage();
-    const navs = [];
-    page.on('request', (r) => navs.push(r.url()));
-    page.on('framenavigated', (f) => navs.push(f.url()));
-    await page.goto(base);
-    await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
-    await page.getByText('다른 브라우저로 열기', { exact: false }).first().waitFor();
-    await page.getByText('Safari로 열기', { exact: false }).first().waitFor();
-    assert.equal(await page.locator('img.guide-img').count(), 2);
-    for (const img of await page.locator('img.guide-img').all()) assert.ok(await img.evaluate((i) => i.complete && i.naturalWidth > 0), '안내 그림이 안 보임');
+  await test('옛 버전 창이 열려 있어도, 새 버전을 올리면 새로 여는 화면은 새로고침 없이 새 버전이다', async () => {
+    // 옛 버전에 반복 버그가 있으면 '새로고침'을 누를 틈이 없으므로, 새 버전이 기다리지 않고 들어와야 한다
+    const copy = path.join(tmp, 'site-skip');
+    fs.cpSync(ROOT, copy, { recursive: true, filter: (s) => !/node_modules|\.git$|\.git\//.test(s) });
+    const P3 = 8126; const base3 = `http://localhost:${P3}/tasting-note/`;
+    const s3 = await startServer(copy, P3);
+    const ctx = await newContext({}, base3); const oldTab = await ctx.newPage();
+    await onboard(oldTab, base3);
+    await waitForController(oldTab);
+    const swPath = path.join(copy, 'sw.js');
+    fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
+    // 옛 창은 연 채로 두고 새 버전을 받음
+    await oldTab.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await oldTab.waitForFunction(async () => {
+      const r = await navigator.serviceWorker.getRegistration();
+      if (!r.active || r.waiting || r.installing) return false;
+      return await new Promise((res) => { const ch = new MessageChannel(); ch.port1.onmessage = (e) => res(e.data.version === '9.9.9'); r.active.postMessage({ type: 'GET_VERSION' }, [ch.port2]); });
+    }, null, { timeout: 15000 });
+    // 옛 창에는 안내가 뜸
+    await oldTab.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
+    // 새로 여는 화면은 바로 새 버전
+    const newTab = await ctx.newPage();
+    await newTab.goto(base3 + '#/settings');
+    await newTab.getByText('버전 9.9.9').waitFor({ timeout: 15000 });
+    await ctx.close();
+    await new Promise((r) => s3.close(r));
+  });
+
+  // 카카오톡 전환 시도(kakaotalk://, intent://)를 기록하는 도우미
+  function trackHandoffs(page) {
+    const list = [];
+    page.on('request', (r) => { const u = r.url(); if (/^(kakaotalk|intent):/.test(u)) list.push(u); });
+    return list;
+  }
+  const KAKAO_DEVICES = [
+    ['아이폰', { ...IPHONE, userAgent: IPHONE.userAgent + ' KAKAOTALK 10.4.5' }],
+    ['갤럭시', { ...devices['Galaxy S9+'], deviceScaleFactor: 1, userAgent: devices['Galaxy S9+'].userAgent + ' KAKAOTALK 10.4.5' }],
+  ];
+
+  await test('카카오톡이 아닌 브라우저에서 #/kakao를 열면 전환 없이 처음 화면으로 간다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    const handoffs = trackHandoffs(page);
+    await onboard(page, base);
+    await page.goto(base + '#/kakao');
+    await page.getByRole('heading', { name: '와인 시음 노트' }).waitFor();
+    assert.equal(new URL(page.url()).hash, '#/');
+    await page.waitForTimeout(2500); // 예전 코드라면 0.3초 뒤 전환을 시도했을 시간
+    assert.deepEqual(handoffs, [], '카카오톡 밖에서 전환 주소로 이동함');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('kakaoAutoOpenTried')), null);
+    assert.deepEqual(errs, []);
     await ctx.close();
   });
+
+  for (const [label, dev] of KAKAO_DEVICES) {
+    await test(`카카오톡(${label}): 전환 주소에 '#/kakao'가 없고 앱 기본 주소이며, 자동 전환은 한 번만 시도한다`, async () => {
+      const ctx = await newContext(dev, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+      const handoffs = trackHandoffs(page);
+      await page.goto(base + '#/notes'); // 해시가 붙은 주소로 열어도
+      await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
+      assert.equal(new URL(page.url()).hash, '#/kakao');
+      await page.waitForTimeout(2500); // 자동 전환(0.3초)과 안드로이드 크롬 전환(1.5초 뒤)까지 기다림
+      const kakao = handoffs.filter((u) => u.startsWith('kakaotalk:'));
+      const intents = handoffs.filter((u) => u.startsWith('intent:'));
+      assert.equal(kakao.length, 1, `카카오톡 전환 시도 ${kakao.length}번`);
+      const target = new URL(kakao[0]).searchParams.get('url');
+      assert.equal(target, base, `전환 주소: ${target}`);
+      assert.ok(!target.includes('#'), '전환 주소에 # 이 들어 있음');
+      // 크롬 intent 주소(요청 기록에서는 # 뒤가 잘리므로 만든 주소를 직접 확인)
+      const intentUrl = await page.evaluate(async () => (await import('./js/platform.js')).chromeIntentUrl());
+      assert.ok(!intentUrl.includes('#/kakao'), intentUrl);
+      assert.equal(intentUrl, `intent://${base.replace(/^https?:\/\//, '')}#Intent;scheme=http;package=com.android.chrome;end`);
+      if (label === '갤럭시') assert.equal(intents.length, 1, `크롬 전환 시도 ${intents.length}번`);
+      else assert.equal(intents.length, 0, '아이폰에서 크롬 intent를 시도함');
+      // 같은 창에서 다시 열어도 자동 전환은 다시 하지 않음 (무한 반복 방지)
+      await page.reload();
+      await page.getByRole('heading', { name: '휴대폰 기본 브라우저로 열어 주세요' }).waitFor();
+      await page.waitForTimeout(2500);
+      assert.equal(handoffs.filter((u) => u.startsWith('kakaotalk:')).length, 1, '다시 열었을 때 자동 전환을 또 시도함');
+      await page.getByText('"다시 시도하기"를 누르거나').waitFor();
+      assert.equal(await page.locator('img.guide-img').count(), 2);
+      for (const img of await page.locator('img.guide-img').all()) assert.ok(await img.evaluate((i) => i.complete && i.naturalWidth > 0), '안내 그림이 안 보임');
+      // '다시 시도하기'는 누를 때만 한 번 더 시도
+      await page.getByRole('button', { name: '다시 시도하기' }).click();
+      await page.waitForTimeout(500);
+      const again = handoffs.filter((u) => u.startsWith('kakaotalk:'));
+      assert.equal(again.length, 2);
+      assert.equal(new URL(again[1]).searchParams.get('url'), base);
+      assert.deepEqual(errs, []);
+      await ctx.close();
+    });
+  }
 
   await test('아이폰 사파리: 첫 기록 전에 홈 화면 추가를 강하게 권하고 "나중에"로 넘어갈 수 있다', async () => {
     const ctx = await newContext({ ...IPHONE }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);

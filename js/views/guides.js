@@ -1,11 +1,14 @@
 // 카카오톡에서 바깥 브라우저로 여는 안내, 홈 화면 추가 안내
 import { h, mount, go } from '../ui.js';
 import * as settings from '../settings.js';
-import { isIOS, isAndroid, isSamsungBrowser, isStandalone, openExternalBrowser, canPromptInstall, promptInstall } from '../platform.js';
+import { isKakao, isIOS, isAndroid, isSamsungBrowser, isStandalone, openExternalBrowser, autoOpenExternalOnce, canPromptInstall, promptInstall } from '../platform.js';
 
 export function kakaoView() {
-  // 먼저 자동으로 넘겨 보고, 안 되면 아래 그림 안내를 따라 하게 한다.
-  setTimeout(openExternalBrowser, 300);
+  // 카카오톡 밖(바깥 브라우저)에서 이 화면으로 들어오면 전환 없이 바로 처음 화면으로
+  if (!isKakao) { location.replace('#/'); return; }
+  // 먼저 한 번만 자동으로 넘겨 보고, 안 되면 아래 그림 안내를 따라 하게 한다.
+  const firstTry = !sessionStorage.getItem('kakaoAutoOpenTried');
+  if (firstTry) setTimeout(autoOpenExternalOnce, 300);
 
   const android = h('section', { class: 'guide' },
     h('h2', {}, '갤럭시(안드로이드)라면'),
@@ -26,7 +29,9 @@ export function kakaoView() {
 
   mount(h('main', { class: 'page' },
     h('h1', {}, '휴대폰 기본 브라우저로 열어 주세요'),
-    h('p', { class: 'lead' }, '카카오톡 안에서 쓰면 기록이 사라질 수 있어요. 잠시 뒤 자동으로 넘어가요. 넘어가지 않으면 아래처럼 해 주세요.'),
+    h('p', { class: 'lead' }, firstTry
+      ? '카카오톡 안에서 쓰면 기록이 사라질 수 있어요. 잠시 뒤 자동으로 넘어가요. 넘어가지 않으면 아래처럼 해 주세요.'
+      : '카카오톡 안에서 쓰면 기록이 사라질 수 있어요. 아래 "다시 시도하기"를 누르거나, 그림처럼 해 주세요.'),
     h('button', { type: 'button', class: 'btn btn-primary btn-xl', onclick: openExternalBrowser }, '다시 시도하기'),
     isIOS ? [ios, android] : [android, ios],
     h('button', {
