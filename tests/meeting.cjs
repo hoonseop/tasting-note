@@ -28,9 +28,11 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
   const ready = async (ctx) => {
     const page = await ctx.newPage();
     const errs = await watchErrors(page);
-    page.on('dialog', (d) => d.accept());
+    const dialogs = []; // 뜬 확인 창 문구. dismissNext()를 부르면 다음 확인 창 하나를 취소한다
+    let dismiss = 0;
+    page.on('dialog', (d) => { dialogs.push(d.message()); if (dismiss > 0) { dismiss--; d.dismiss(); } else d.accept(); });
     await onboard(page, base);
-    return { page, errs };
+    return { page, errs, dialogs, dismissNext: () => { dismiss++; } };
   };
   const hostLogin = async (page) => {
     await page.goto(base + '#/settings');
@@ -313,12 +315,35 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
     await me.getByRole('button', { name: '잔 3 · 가상 와인 3' }).click();
     await me.locator('.step-glass').waitFor();
     assert.match(await me.locator('.step-glass').innerText(), /가상 와인 3/);
+    // 공개 전 잔 기록을 고칠 때는 라벨 정보 단계가 없다(공개 때 채워지므로)
+    const pending = (await me.evaluate(async () => (await import('./js/db.js')).notes.all())).find((n) => n.glass === 1);
+    await me.goto(base + `#/edit/${pending.id}`);
+    assert.equal(await me.locator('main.step').getAttribute('data-step'), 'depth');
     // 비공개 잔 공개 코드 → 기록 이름이 바뀐다
     await receive(me, reveal);
     await me.getByRole('heading', { name: '5차 (3월)' }).waitFor();
     assert.match(await me.locator('.glass-item').nth(1).innerText(), /가상 와인 2/);
     const n2 = (await me.evaluate(async () => (await import('./js/db.js')).notes.all())).find((n) => n.glass === 1);
     assert.equal(n2.name, '가상 와인 2');
+    // 모임 잔 기록 고치기: 첫 단계가 라벨 정보이고 이름은 고치지 않는다
+    await me.goto(base + `#/edit/${n1.id}`);
+    assert.equal(await me.locator('main.step').getAttribute('data-step'), 'label');
+    assert.equal(await me.locator('#wine-name').count(), 0);
+    assert.equal(await me.locator('#locked-note').count(), 0, '일반 시음에 잠금 안내');
+    assert.equal(await me.locator('#vintage').inputValue(), '2019');
+    await me.fill('#vintage', '20');
+    await me.getByRole('button', { name: '다음', exact: true }).click();
+    assert.equal(await me.locator('main.step').getAttribute('data-step'), 'label', '잘못된 빈티지로 넘어감');
+    await me.fill('#vintage', '2020');
+    await me.getByRole('button', { name: '다음', exact: true }).click();
+    assert.equal(await me.locator('main.step').getAttribute('data-step'), 'depth');
+    for (let guard = 0; guard < 15; guard++) {
+      if (await me.locator('main.step').getAttribute('data-step') === 'comment') { await me.getByRole('button', { name: '저장하기' }).click(); break; }
+      await me.getByRole('button', { name: '다음', exact: true }).click();
+    }
+    await me.getByRole('heading', { name: '저장했어요' }).waitFor();
+    const n1b = await me.evaluate(async (id) => (await import('./js/db.js')).notes.get(id), n1.id);
+    assert.equal(n1b.vintage, '2020'); assert.equal(n1b.name, '가상 와인 1'); assert.equal(n1b.producer, '가상 양조장');
     // 비교 보기
     await me.goto(base + '#/compare/s:2027-1');
     await me.locator('.compare-table').waitFor();
@@ -333,7 +358,7 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
   });
 
   // ---------- 블라인드 수료 평가 ----------
-  await test('블라인드 수료: 정답 입력(두 단계 허용, 낮음+높음 막기, 수료는 기타 막기) → 짧은 코드로 받기 → 잔 A~E 기록 → 짧은 정답 코드로 채점·수료 → 이름 공개, 고치기 막힘', async () => {
+  await test('블라인드 수료: 정답 입력(두 단계 허용, 낮음+높음 막기, 수료는 기타 막기) → 짧은 코드로 받기 → 잔 A~E 기록 → 빈 항목 확인 창(취소하면 적용 안 함) → 짧은 정답 코드로 채점·수료 → 이름 공개 → 채점 항목만 잠김', async () => {
     const hctx = await newContext(CTX, base); const { page: host, errs: herrs } = await ready(hctx);
     await hostLogin(host);
     await host.getByRole('button', { name: '＋ 새 회차 만들기' }).click();
@@ -386,7 +411,7 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
 
     // 참석자 둘: 한 명은 잘 맞히고, 한 명은 모두 "중간"
     const run = async (answers) => {
-      const ctx = await newContext(CTX, base); const { page, errs } = await ready(ctx);
+      const ctx = await newContext(CTX, base); const { page, errs, dialogs } = await ready(ctx);
       await receive(page, setup);
       await page.getByRole('heading', { name: '8차 (12월)' }).waitFor();
       assert.match(await page.locator('.notice').first().innerText(), /수료 평가/);
@@ -397,7 +422,7 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
       for (let i = 0; i < 5; i++) {
         steps.push(await writeNote(page, base, { start: `#/new/m/${setup.replace(/-/g, '').slice(2, 6)}/${i}`, ...answers[i], rating: 3 }));
       }
-      return { ctx, page, errs, steps };
+      return { ctx, page, errs, dialogs, steps };
     };
     const good = await run([
       { acidity: '중간', tannin: '높음', body: '묵직함', grape: '시라(쉬라즈)' },
@@ -418,8 +443,39 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
     const revealLong = await longCode(host, 'long-answers');
     await noToast(host); await host.screenshot({ path: shotPath('host-reveal', '26-host-blind-reveal'), fullPage: true });
 
+    const BLANK_MSG = '답하지 않은 항목은 틀림으로 계산돼요. 그래도 채점할까요?';
+    // 빈 항목 확인 창: 잔 A만 품종 없이 쓰고 나머지 잔은 쓰지 않은 참석자
+    {
+      const bctx = await newContext(CTX, base); const b = await ready(bctx);
+      await receive(b.page, setup);
+      await b.page.getByRole('heading', { name: '8차 (12월)' }).waitFor();
+      const key = setup.replace(/-/g, '').slice(2, 6);
+      await writeNote(b.page, base, { start: `#/new/m/${key}/0`, acidity: '중간', tannin: '높음', body: '묵직함', rating: 3 });
+      b.dismissNext();
+      await receive(b.page, ansCode);
+      await b.page.waitForFunction((k) => location.hash === `#/meeting/${k}`, key);
+      await b.page.getByRole('heading', { name: '8차 (12월)' }).waitFor();
+      assert.deepEqual(b.dialogs, [BLANK_MSG]);
+      const before = await b.page.evaluate(async (k) => (await (await import('./js/meetings.js')).getMeeting(k)), key);
+      assert.ok(!before.result && !before.answers, '취소했는데 정답이 적용됨');
+      // 다시 받고 확인하면 채점된다(빈 칸은 틀림)
+      await receive(b.page, ansCode);
+      await b.page.getByRole('heading', { name: '블라인드 결과가 나왔어요' }).waitFor();
+      assert.deepEqual(b.dialogs, [BLANK_MSG, BLANK_MSG]);
+      const after = await b.page.evaluate(async (k) => (await (await import('./js/meetings.js')).getMeeting(k)).result, key);
+      assert.equal(after.grapes, 0); assert.ok(after.correct <= 3);
+      // 이미 채점한 뒤에 같은 정답이 다시 와도 묻지 않는다
+      await receive(b.page, ansCode);
+      await b.page.getByRole('heading', { name: '블라인드 결과가 나왔어요' }).waitFor();
+      assert.equal(b.dialogs.length, 2);
+      assert.deepEqual(b.errs, []);
+      await bctx.close();
+    }
+
     await receive(good.page, ansCode);
     await good.page.getByRole('heading', { name: '축하해요! 수료 기준을 넘었어요' }).waitFor();
+    // 모두 답한 참석자에게는 빈 항목 확인 창이 뜨지 않는다(화이트·로제 타닌은 빈 칸으로 세지 않음)
+    assert.ok(!good.dialogs.includes(BLANK_MSG), '빈 항목이 없는데 확인 창이 뜸');
     const box = await good.page.locator('.score-box').innerText();
     // 구조 12항목 중 A산도(두 단계)·A타닌·A바디·B산·B바디·C산·C바디·D산·D타닌 맞음, D바디 틀림, E산도(낮음·중간 허용, 중간) 맞음, E바디 맞음 → 11/12
     assert.match(box, /구조 점수 92%/); assert.match(box, /11 \/ 12/); assert.match(box, /맞힌 품종 3 \/ 5잔/);
@@ -453,10 +509,38 @@ module.exports = async function meetingTests({ test, newContext, watchErrors, on
     const a = notes.find((n) => n.glass === 0);
     await good.page.goto(base + `#/note/${a.id}`);
     await good.page.getByRole('heading', { name: '가상 와인 A' }).waitFor();
-    assert.equal(await good.page.getByRole('link', { name: '고치기' }).count(), 0, '채점한 블라인드 기록에 고치기 버튼');
     assert.match(await good.page.locator('main').innerText(), /실제 품종\s*시라/);
+    assert.equal(await good.page.locator('#locked-note').innerText(), '정답을 받은 뒤에는 산도·타닌·바디·품종을 고칠 수 없어요.');
+    // 채점 항목(산도·타닌·바디·품종)만 잠긴다: 고치기에서 그 단계가 없고, 라벨 정보와 나머지는 고칠 수 있다
+    const resultBefore = await good.page.evaluate(async () => (await (await import('./js/meetings.js')).listMeetings())[0].result);
+    await good.page.getByRole('link', { name: '고치기' }).click();
+    const editSteps = [];
+    for (let guard = 0; guard < 20; guard++) {
+      const step = await good.page.locator('main.step').getAttribute('data-step');
+      editSteps.push(step);
+      if (step === 'label') {
+        assert.equal(await good.page.locator('#locked-note').innerText(), '정답을 받은 뒤에는 산도·타닌·바디·품종을 고칠 수 없어요.');
+        assert.equal(await good.page.locator('#wine-name').count(), 0, '이름 칸이 있음');
+        await good.page.fill('#producer', '가상 생산자 수정');
+      }
+      if (step === 'finish') await good.page.getByRole('radio', { name: '김', exact: true }).click();
+      if (step === 'comment') {
+        await good.page.fill('#comment', '채점 뒤에 고친 소감');
+        await good.page.getByRole('button', { name: '저장하기' }).click();
+        await good.page.getByRole('heading', { name: '저장했어요' }).waitFor();
+        break;
+      }
+      await good.page.getByRole('button', { name: '다음', exact: true }).click();
+    }
+    assert.deepEqual(editSteps, ['label', 'depth', 'hue', 'noseIntensity', 'aromas', 'sweetness', 'alcohol', 'finish', 'food', 'comment']);
+    const edited = await good.page.evaluate(async (id) => (await import('./js/db.js')).notes.get(id), a.id);
+    assert.equal(edited.producer, '가상 생산자 수정'); assert.equal(edited.comment, '채점 뒤에 고친 소감'); assert.equal(edited.finish, 2);
+    for (const k of ['acidity', 'tannin', 'body', 'grape', 'name']) assert.deepEqual(edited[k], a[k], `${k}가 바뀜`);
+    const resultAfter = await good.page.evaluate(async () => (await (await import('./js/meetings.js')).listMeetings())[0].result);
+    assert.deepEqual({ ...resultAfter, at: 0 }, { ...resultBefore, at: 0 }, '고친 뒤 점수가 바뀜');
+    // 주소로 직접 고치기에 들어가도 채점 단계는 나오지 않는다
     await good.page.goto(base + `#/edit/${a.id}`);
-    await good.page.getByRole('heading', { name: '가상 와인 A' }).waitFor();
+    assert.equal(await good.page.locator('main.step').getAttribute('data-step'), 'label');
     // 연습 블라인드(수료 끔)는 연습으로만 채점
     assert.deepEqual([...herrs, ...good.errs, ...mid.errs], []);
     await hctx.close(); await good.ctx.close(); await mid.ctx.close();

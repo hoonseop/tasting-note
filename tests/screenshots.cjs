@@ -1,4 +1,5 @@
-// 화면 캡처 만들기: node tests/screenshots.cjs  → docs/screenshots/*.png
+// 화면 캡처 만들기: node tests/screenshots.cjs  → docs/screenshots/01~17(1단계). 19~31은 SHOTS=1 npm test가 만든다.
+// CHROME_PATH=브라우저 경로 를 주면 그 브라우저로 띄운다.
 // 캡처에는 가짜 데이터만 쓴다(실명·실제 와인 목록 없음).
 const { chromium, devices } = require('playwright');
 const path = require('path');
@@ -13,7 +14,7 @@ const OUT = path.join(ROOT, 'docs', 'screenshots');
   const server = createServer(ROOT);
   await new Promise((r) => server.listen(8125, r));
   const base = 'http://localhost:8125/tasting-note/';
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 
   async function run(device, fn) {
     const ctx = await browser.newContext({ ...devices[device] });

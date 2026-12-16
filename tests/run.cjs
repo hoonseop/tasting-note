@@ -1,4 +1,5 @@
 // 자동 점검: node tests/run.cjs
+// 환경 변수: ONLY=정규식(이름이 맞는 점검만), SHOTS=1(모임 모드 캡처 docs/screenshots/19~31), CHROME_PATH=브라우저 경로(내 크롬으로 돌리기)
 // 하위 경로(/tasting-note/)로 로컬 서버를 띄우고, 휴대폰 화면 크기로 주요 기능을 확인한다.
 // 테스트 데이터는 모두 가짜다(실명·실제 와인 목록 없음).
 const { chromium, devices } = require('playwright');
@@ -114,7 +115,9 @@ async function waitForController(page) {
 }
 
 (async () => {
-  browser = await chromium.launch();
+  browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  // 어떤 브라우저로 도는지 먼저 알린다(CHROME_PATH가 미리 정해진 환경도 있으므로)
+  console.log(`브라우저: ${process.env.CHROME_PATH ? `CHROME_PATH=${process.env.CHROME_PATH}` : 'Playwright 기본 Chromium'} ${browser.version()}`);
   const PORT = 8123;
   const base = `http://localhost:${PORT}/tasting-note/`;
   const server = await startServer(ROOT, PORT);

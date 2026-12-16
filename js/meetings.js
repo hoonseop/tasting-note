@@ -65,6 +65,23 @@ async function applyList(incoming) {
   return { meeting: m, what: 'list' };
 }
 
+// 정답을 받기 직전: 채점될 칸 중 비어 있는 칸 수(기록이 없는 잔은 그 잔의 채점 칸 모두).
+// 이미 채점했거나 정답이 아닌 코드면 0. 받은 정답으로 계산하므로 채점에서 빠지는 타닌은 세지 않는다.
+export async function blindBlanks(dec) {
+  if (!dec || dec.kind !== 'reveal' || !dec.reveal.answers) return 0;
+  const m = await getMeeting(dec.reveal.key);
+  if (!m || m.type !== 'blind' || m.result || dec.reveal.answers.length !== m.glasses.length) return 0;
+  const byGlass = notesByGlass(m, await meetingNotes(m.key));
+  const mine = byGlass.map((n) => (n ? { grape: n.grape, acidity: n.acidity, tannin: n.tannin, body: n.body } : null));
+  const res = scoreBlind(m.glasses, dec.reveal.answers, mine, { cert: m.cert });
+  let blanks = 0;
+  for (const row of res.rows) {
+    blanks += row.items.filter((it) => it.mine == null).length;
+    if (!row.grape.mine) blanks++;
+  }
+  return blanks;
+}
+
 async function applyReveal(r) {
   const m = await getMeeting(r.key);
   if (!m) throw new CodeError('이 코드에 맞는 모임이 이 휴대폰에 없어요. 먼저 "오늘 모임 받기"로 모임을 받아 주세요.');

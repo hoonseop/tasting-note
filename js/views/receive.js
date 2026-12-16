@@ -1,7 +1,7 @@
 // 오늘 모임 받기: 앱 안 'QR 찍기', '사진에서 QR 읽기', '코드 넣기'
 import { h, mount, go, topbar, toast, loadData } from '../ui.js';
 import { decodeAny, CodeError } from '../codec.js';
-import { applyDecoded } from '../meetings.js';
+import { applyDecoded, blindBlanks } from '../meetings.js';
 import { startCameraScan, readQrFromFile } from '../qr.js';
 
 export async function codeContext() {
@@ -10,9 +10,14 @@ export async function codeContext() {
 }
 
 // 받은 글자를 읽어 적용하고 알맞은 화면으로 간다. 실패하면 알기 쉬운 문장을 돌려준다.
+// 블라인드 정답을 받기 직전에 빈 칸이 있으면 한 번 묻고, 취소하면 코드를 적용하지 않고 받은 모임 화면으로 간다(null을 돌려줌).
 export async function receiveText(text) {
   const ctx = await codeContext();
   const dec = decodeAny(text, ctx);
+  if (await blindBlanks(dec) > 0 && !confirm('답하지 않은 항목은 틀림으로 계산돼요. 그래도 채점할까요?')) {
+    go(`#/meeting/${dec.reveal.key}`);
+    return null;
+  }
   const res = await applyDecoded(dec);
   const m = res.meeting;
   if (res.what === 'answers') { toast('정답을 받았어요. 채점했어요.'); go(`#/meeting/${m.key}/result`); }
