@@ -186,6 +186,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 .beta-tag.inline { margin: 0; }
 .feedback-preview { white-space: pre-wrap; font-family: inherit; font-size: .95rem; background: #f6f1ee; border-radius: 12px; padding: .8rem 1rem; margin: .6rem 0; }
 [hidden] { display: none !important; }
+.label-more { margin: 1.4rem 0 .6rem; border: 2px solid var(--line, #e2d4d4); border-radius: 14px; padding: 0 1rem .6rem; background: #fff; }
+.label-more > summary { min-height: 56px; display: flex; align-items: center; font-weight: 700; color: var(--wine); cursor: pointer; }
+.label-more[open] > summary { border-bottom: 1px solid #eee; margin-bottom: .4rem; }
 
 /* ---- 목록 ---- */
 .tabs { display: flex; gap: .4rem; margin: .5rem 0 .8rem; }

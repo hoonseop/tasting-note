@@ -1,5 +1,6 @@
 // 앱 설정(닉네임, 글자 크기 등). 모두 기기 안에만 저장한다.
 import { meta } from './db.js';
+import { LABEL_FIELDS, normalizeRecent } from './note-model.js';
 
 const DEFAULTS = {
   nickname: '',
@@ -8,7 +9,7 @@ const DEFAULTS = {
   welcomeDone: false,
   homeGuideDismissedAt: 0, // 아이폰 첫 기록 전 권유에서 '나중에' 누른 시각
   lastBackupAt: 0,
-  recentNames: [],
+  recentNames: [], // 옛 형식: 이름 글자. 새 형식: { name, 라벨 정보 }
 };
 
 const state = { ...DEFAULTS };
@@ -34,9 +35,16 @@ export function applyFontSize() {
   document.documentElement.dataset.font = state.fontSize;
 }
 
-export async function rememberName(name) {
-  const n = (name || '').trim();
-  if (!n) return;
-  const list = [n, ...state.recentNames.filter((x) => x !== n)].slice(0, 8);
+// 최근에 쓴 와인 (이름과 그때 적은 라벨 정보)
+export function recentWines() {
+  return (state.recentNames || []).map(normalizeRecent).filter(Boolean);
+}
+
+export async function rememberWine(note) {
+  const name = (note.name || '').trim();
+  if (!name) return;
+  const item = { name };
+  for (const k of LABEL_FIELDS) item[k] = note[k];
+  const list = [item, ...recentWines().filter((x) => x.name !== name)].slice(0, 8);
   await set('recentNames', list);
 }

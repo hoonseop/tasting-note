@@ -1,8 +1,11 @@
 // 전체 기록 보관 파일 만들기와 되살리기
 import { notes, meta } from './db.js';
 import * as settings from './settings.js';
+import { normalizeNote } from './note-model.js';
 
 const KIND = 'tasting-note-backup';
+// 보관 파일 형식. 1: v0.1.0~0.1.3, 2: v0.1.4~ (기록에 라벨 정보 칸이 생김). 되살리기는 1과 2를 모두 받는다.
+export const BACKUP_FORMAT = 2;
 
 export function stamp() {
   const d = new Date();
@@ -20,7 +23,7 @@ export async function buildBackupBlob() {
   const list = await notes.all();
   const data = {
     kind: KIND,
-    format: 1,
+    format: BACKUP_FORMAT,
     exportedAt: new Date().toISOString(),
     nickname: settings.get('nickname'),
     notes: list,
@@ -46,9 +49,13 @@ export async function restoreFromText(text) {
   if (!data || data.kind !== KIND || !Array.isArray(data.notes)) {
     throw new Error('이 앱에서 보관한 파일이 아니에요.');
   }
+  if (Number(data.format || 1) > BACKUP_FORMAT) {
+    throw new Error('더 새 버전의 앱에서 보관한 파일이에요. 설정 → 그 밖의 기능 → 새 버전 확인하기로 앱을 새로 바꾼 뒤 다시 해 주세요.');
+  }
   let added = 0; let updated = 0; let same = 0;
-  for (const n of data.notes) {
-    if (!n || typeof n.id !== 'string') continue;
+  for (const raw of data.notes) {
+    if (!raw || typeof raw.id !== 'string') continue;
+    const n = normalizeNote(raw);
     const cur = await notes.get(n.id);
     if (!cur) { await notes.put(n); added++; }
     else if ((n.updatedAt || 0) > (cur.updatedAt || 0)) { await notes.put(n); updated++; }

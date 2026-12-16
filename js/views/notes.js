@@ -4,6 +4,7 @@ import { SCALES, colorLabel, hueLabel, DEPTHS, NOSE_INTENSITY } from '../labels.
 import { notes } from '../db.js';
 import { noteCard, sessionCard, shareButtons } from '../share.js';
 import { stamp } from '../backup.js';
+import { labelParts, grapeName, countryLabel } from '../note-model.js';
 
 // 파일 이름은 영문으로 (한글 이름을 버리는 브라우저가 있음)
 const cardName = (kind) => `winenote-${kind}-${stamp()}-${Date.now().toString(36).slice(-4)}.png`;
@@ -19,18 +20,48 @@ async function lookups() {
     ...n,
     grapeLabel: n.grape === 'other' ? (n.grapeOther ? `기타(${n.grapeOther})` : '기타') : (grapeMap[n.grape] || ''),
     sessionLabel: sessionMap[n.session] || '',
+    labelGrapeNames: (n.labelGrapes || []).map((g) => grapeName(g, varieties.varieties)),
+    labelLine: labelParts(n, varieties.varieties).join(' · '),
   });
   return { aromaLabel: (id) => aromaMap[id] || id, enrich, sessions: sessions.sessions, varieties: varieties.varieties };
 }
 
 
 
+// 품종별 묶기: 라벨에 적힌 품종이 있으면 그것으로(블렌드는 품종마다 모두),
+// 없으면 내가 생각한 품종으로 묶고 '(추측)'을 붙인다. 직접 적은 품종은 그 이름으로 묶는다.
+export function grapeGroups(list, varieties) {
+  const map = new Map();
+  const add = (key, title, order, n) => {
+    if (!map.has(key)) map.set(key, { key, title, order, items: [] });
+    map.get(key).items.push(n);
+  };
+  const vIndex = (id) => varieties.findIndex((v) => v.id === id);
+  for (const n of list) {
+    const lg = n.labelGrapes || [];
+    if (lg.length) {
+      for (const g of lg) {
+        const i = vIndex(g);
+        add('L:' + g, grapeName(g, varieties), i >= 0 ? i * 2 : 100, n);
+      }
+    } else if (n.grape && n.grape !== 'other') {
+      const i = vIndex(n.grape);
+      add('G:' + n.grape, `${grapeName(n.grape, varieties)} (추측)`, i >= 0 ? i * 2 + 1 : 101, n);
+    } else if (n.grape === 'other') {
+      add('G:other', '기타 (추측)', 200, n);
+    } else {
+      add('none', '품종을 적지 않음', 300, n);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'ko'));
+}
+
 function noteItem(n) {
   return h('a', { class: 'note-item', href: `#/note/${n.id}` },
     h('span', { class: 'dot', 'data-color': n.color }),
     h('span', { class: 'note-main' },
       h('span', { class: 'note-name' }, n.name),
-      h('span', { class: 'note-sub' }, `${formatDate(n.date)} · ${colorLabel(n.color)}` + (n.grapeLabel ? ` · ${n.grapeLabel}` : '')),
+      h('span', { class: 'note-sub' }, `${formatDate(n.date)} · ${colorLabel(n.color)}` + (n.labelGrapeNames.length ? ` · ${n.labelGrapeNames.join(', ')}` : (n.grapeLabel ? ` · ${n.grapeLabel}(추측)` : ''))),
     ),
     h('span', { class: 'note-stars', 'aria-label': `별 ${n.rating || 0}개` }, stars(n.rating)),
   );
@@ -40,7 +71,7 @@ export async function notesView(mode = 'date') {
   const L = await lookups();
   const all = (await notes.all()).map(L.enrich).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt - a.createdAt));
 
-  const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: '이름, 향, 소감으로 찾기', 'aria-label': '기록 찾기' });
+  const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: '이름, 생산자, 산지, 품종, 향으로 찾기', 'aria-label': '기록 찾기' });
   const listBox = h('div', { class: 'note-list' });
 
   const tabs = h('div', { class: 'tabs', role: 'tablist' },
@@ -51,7 +82,8 @@ export async function notesView(mode = 'date') {
 
   const matches = (n, q) => {
     if (!q) return true;
-    const hay = [n.name, n.comment, n.food, n.grapeLabel, n.sessionLabel, colorLabel(n.color), ...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])].join(' ').toLowerCase();
+    const hay = [n.name, n.comment, n.food, n.grapeLabel, n.sessionLabel, colorLabel(n.color), ...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || []),
+      n.producer, n.region, countryLabel(n.country), n.vintage, ...n.labelGrapeNames].join(' ').toLowerCase();
     return hay.includes(q.toLowerCase());
   };
 
@@ -84,12 +116,8 @@ export async function notesView(mode = 'date') {
         );
       }));
     } else if (mode === 'grape') {
-      const groups = [...L.varieties.map((v) => ({ key: v.id, title: v.name })), { key: 'other', title: '기타' }, { key: null, title: '품종을 고르지 않음' }];
-      listBox.replaceChildren(...groups.flatMap((g) => {
-        const items = list.filter((n) => (n.grape || null) === g.key);
-        if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
-        return h('section', { class: 'group' }, h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)), items.map(noteItem));
-      }));
+      listBox.replaceChildren(...grapeGroups(list, L.varieties).map((g) => h('section', { class: 'group' },
+        h('h2', {}, g.title, h('span', { class: 'count' }, ` ${g.items.length}개`)), g.items.map(noteItem))));
     } else {
       listBox.replaceChildren(...list.map(noteItem));
     }
@@ -127,6 +155,17 @@ export async function noteDetailView(id) {
     h('p', { class: 'big-stars', 'aria-label': `별 ${n.rating || 0}개` }, stars(n.rating)),
     n.comment ? h('p', { class: 'quote' }, n.comment) : null,
 
+    // 라벨 정보: 값이 있는 칸만
+    n.labelLine ? [
+      h('h2', {}, '라벨 정보'),
+      h('dl', { class: 'detail' },
+        row('빈티지', n.vintage),
+        row('생산자', n.producer),
+        row('산지', [n.region, countryLabel(n.country)].filter(Boolean).join(', ')),
+        row('라벨에 적힌 품종', n.labelGrapeNames.join(', ')),
+      ),
+    ] : null,
+
     h('h2', {}, '외관'),
     h('dl', { class: 'detail' },
       row('진하기', n.depth != null ? DEPTHS[n.depth] : '-'),
@@ -146,7 +185,7 @@ export async function noteDetailView(id) {
       }),
     ),
     h('dl', { class: 'detail' },
-      row('품종 추측', n.grapeLabel),
+      row('내가 생각한 품종', n.grapeLabel),
       row('음식과 함께', n.food),
     ),
 

@@ -1,0 +1,62 @@
+{
+ "kind": "tasting-note-backup",
+ "format": 1,
+ "exportedAt": "2026-12-16T08:59:27.402Z",
+ "nickname": "옛버전",
+ "notes": [
+  {
+   "id": "old-note-1",
+   "name": "가상 와인 옛1",
+   "color": "red",
+   "date": "2027-03-05",
+   "session": "2027-1",
+   "depth": 2,
+   "hue": "ruby",
+   "noseIntensity": 2,
+   "aromas": [
+    "cherry"
+   ],
+   "aromaCustom": [
+    "감초"
+   ],
+   "sweetness": 0,
+   "acidity": 1,
+   "tannin": 2,
+   "alcohol": 1,
+   "body": 2,
+   "finish": 1,
+   "grape": "cabernetsauvignon",
+   "grapeOther": "",
+   "food": "",
+   "comment": "옛 형식 기록",
+   "rating": 4,
+   "createdAt": 1804248000000,
+   "updatedAt": 1804248000000
+  },
+  {
+   "id": "old-note-2",
+   "name": "가상 와인 옛2",
+   "color": "white",
+   "date": "2027-03-05",
+   "session": "2027-1",
+   "depth": 0,
+   "hue": "lemon",
+   "noseIntensity": 1,
+   "aromas": [],
+   "aromaCustom": [],
+   "sweetness": 0,
+   "acidity": 2,
+   "tannin": null,
+   "alcohol": 1,
+   "body": 0,
+   "finish": 1,
+   "grape": "other",
+   "grapeOther": "가상품종",
+   "food": "",
+   "comment": "",
+   "rating": 3,
+   "createdAt": 1804248000001,
+   "updatedAt": 1804248000001
+  }
+ ]
+}
