@@ -33,7 +33,7 @@
 - **구조 보정 키트**: 연습 1(순서대로, 바로 설명), 연습 2(섞어서 맞히기, 제출 뒤 배치 코드로 채점), 결과 카드.
 - 순위나 참석자끼리의 비교는 없습니다. 결과는 각자의 휴대폰에만 있습니다.
 
-코드 구성: `js/codec.js`(코드 만들기·읽기), `js/scoring.js`(채점), `js/meetings.js`(모임 저장과 받은 코드 적용), `js/qr.js`(QR 그리기·읽기), `js/host-auth.js`(주최자 비밀번호), `js/views/receive.js`·`meeting.js`·`kit.js`·`compare.js`·`host.js`(화면).
+코드 구성: 모임 모드는 `js/codec.js`(코드 만들기·읽기), `js/scoring.js`(채점), `js/meetings.js`(모임 저장과 받은 코드 적용), `js/qr.js`(QR 그리기·읽기), `js/host-auth.js`(주최자 비밀번호)와 화면 `js/views/receive.js`·`meeting.js`·`kit.js`·`compare.js`·`host.js`로 되어 있습니다. 파일마다 하는 일은 아래 파일 구조에 있습니다.
 
 ## 파일 구조
 
@@ -58,7 +58,21 @@ js/
   meetings.js            받은 모임·주최자 회차 저장, 받은 코드 적용
   qr.js                  QR 그리기·읽기(카메라, 사진)
   host-auth.js           주최자 비밀번호 확인 값
+  feedback.js            의견 보내기 글 만들기, 글 복사
   views/                 화면별 코드
+    welcome.js           처음 실행(별칭)
+    home.js              처음 화면
+    note-form.js         기록 쓰기·고치기(한 화면에 한 가지씩)
+    notes.js             기록 목록·상세(날짜순, 회차별, 품종별, 검색)
+    varieties.js         품종 카드
+    glossary.js          용어집
+    guides.js            카카오톡 안내, 홈 화면 추가 그림 안내
+    settings.js          설정(맨 아래 '주최자' 링크와 버전 표시)
+    receive.js           오늘 모임 받기(QR 찍기, 사진에서 QR 읽기, 코드 넣기)
+    meeting.js           받은 모임 화면, 블라인드 결과·수료 카드
+    compare.js           나란히 비교하기
+    kit.js               구조 보정 키트(연습 1·2, 결과 카드)
+    host.js              주최자 화면(회차 만들기, 보내기, 정답, 키트 배치)
 data/
   sessions.json          모임 회차(이름, 날짜)
   glossary.json          용어집 (초안)
@@ -69,9 +83,26 @@ icons/                   앱 아이콘(PNG)과 원본 SVG
 img/guide/               안내 그림(SVG)
 qr/tasting-note.png      접속 주소 QR
 vendor/                  외부 라이브러리 사본(라이선스 포함)
-docs/                    안내서, 체크리스트, 요구 사항, 화면 캡처
+docs/
+  attendee-guide.html    참석자 안내(A4 한 장)
+  session-guide.html     블라인드·키트 안내(참석자용 A4 한 장)
+  host-guide.html        주최자 안내(첫 쪽: 모임 당일 진행 순서)
+  device-checklist.md    실기기 체크리스트
+  requirements.md        요구 사항(작업 기준)
+  guide.css              안내서 공통 디자인
+  img/                   안내서 그림(SVG)
+  screenshots/           화면 캡처(가짜 데이터)
 tools/                   개발용 도구(배포에는 필요 없음)
+  serve.mjs              /tasting-note/ 하위 경로로 띄우는 로컬 서버
+  host-password.mjs      주최자 비밀번호 확인 값 만들기
+  make-qr.mjs            접속 QR 만들기
+  make-icons.mjs         아이콘 PNG 만들기
+  make-guide-svgs.mjs    안내 그림 만들기
 tests/                   자동 점검(배포에는 필요 없음)
+  run.cjs                전체 점검(npm test)
+  meeting.cjs            모임 모드 점검(run.cjs가 불러 씀)
+  screenshots.cjs        1단계 화면 캡처(npm run screenshots)
+  fixtures/              옛 보관 파일 견본(가짜 데이터)
 ```
 
 빌드 단계가 없습니다. 저장소 파일이 그대로 배포됩니다. `tools/`, `tests/`, `docs/`도 함께 공개되지만 개인정보는 들어 있지 않습니다.
@@ -88,7 +119,7 @@ tests/                   자동 점검(배포에는 필요 없음)
 
 ## 버전 올리는 방법 (PR마다)
 
-1. `sw.js` 맨 위의 `const VERSION = '0.1.4';` 숫자를 올립니다(예: `0.1.5`, 기능이 크면 `0.2.0`).
+1. `sw.js` 맨 위의 `const VERSION = '0.2.0';` 숫자를 올립니다(예: `0.2.1`, 기능이 크면 `0.3.0`). 문서(`docs/`, `README.md`)만 고친 PR은 올리지 않아도 됩니다.
 2. 새 파일을 추가했다면 `sw.js`의 `FILES` 목록에도 넣습니다(자동 점검이 빠진 파일을 잡아냅니다).
 3. 합쳐지면 참석자 휴대폰에 "새 버전이 있습니다"가 뜨고, '새로고침'을 누르면 바뀝니다. 설정 화면 맨 아래에서 현재 버전을 볼 수 있습니다.
 
@@ -192,8 +223,23 @@ npm test             # 자동 점검(하위 경로, 첫 실행, 기록·목록·
 ```
 
 ```bash
-npm run screenshots  # docs/screenshots/ 화면 캡처 다시 만들기(가짜 데이터)
+npm run screenshots  # docs/screenshots/ 1단계 화면 캡처 다시 만들기(가짜 데이터)
 ```
+
+```bash
+SHOTS=1 npm test     # 모임 모드 화면 캡처(docs/screenshots/19~31)도 2배 해상도로 다시 만들기
+```
+
+```bash
+ONLY='카카오톡' npm test   # 이름이 정규식에 맞는 점검만 돌리기
+```
+
+### 점검에 쓰는 브라우저
+
+- `npm test`는 Playwright가 내려받은 Chromium(`npx playwright install chromium`)으로 돕니다. 이 브라우저가 기준입니다.
+- 내 컴퓨터의 크롬으로 돌리고 싶으면 `tests/run.cjs`의 `chromium.launch()`를 `chromium.launch({ executablePath: '크롬 경로' })`로 바꿉니다. 크롬 경로 예: macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, Windows `C:\Program Files\Google\Chrome\Application\chrome.exe`.
+- **시험 코드는 아직 이 설정을 받지 않습니다.** 위처럼 직접 고쳐서 돌리고, 고친 것은 커밋하지 마세요. 환경 변수(예: `CHROME_PATH`)로 받게 하는 일은 다음에 앱이나 시험 코드를 고치는 PR에서 합니다([요구 사항](docs/requirements.md) 4절 남은 일).
+- 완전한 데스크톱 크롬에서는 "카카오톡(…): 자동 전환은 한 번만 시도한다" 점검 2개가 실패할 수 있습니다. 데스크톱 크롬은 사용자가 누르지 않은 외부 앱 주소(`kakaotalk://`, `intent://`) 이동을 막거나 허락 창을 띄우기 때문이며, 앱의 문제가 아니라 점검 환경의 차이입니다. 실제 카카오톡 안에서는 카카오톡 앱이 이 주소를 직접 처리합니다(아이폰 실기기 확인 완료).
 
 그 밖의 도구: `node tools/make-qr.mjs`(접속 QR), `node tools/make-icons.mjs`(아이콘 PNG), `node tools/make-guide-svgs.mjs`(안내 그림).
 테스트와 캡처에는 가짜 데이터만 씁니다. 실명이나 실제 와인 목록을 쓰지 마세요.
