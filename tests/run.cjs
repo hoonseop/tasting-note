@@ -166,10 +166,12 @@ async function waitForController(page) {
     assert.ok(rose.includes('tannin'), '로제에 타닌 단계가 없음');
     // 회차 날짜를 고르면 회차가 자동으로 선택되어 저장됨
     await page.goto(base + '#/notes/session');
-    await page.getByRole('heading', { name: /1회차 \(3월\)/ }).waitFor();
+    await page.getByRole('heading', { name: /5차 \(3월\)/ }).waitFor();
     assert.equal(await page.locator('.group').first().locator('.note-item').count(), 2);
+    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '목록에 null 글자가 보임');
     await page.goto(base + '#/notes/grape');
     await page.getByRole('heading', { name: /소비뇽 블랑/ }).waitFor();
+    assert.ok(!/null|undefined/.test(await page.locator('.note-list').innerText()), '품종별 목록에 null 글자가 보임');
     await page.goto(base + '#/notes/date');
     await page.fill('#search', '바닐라');
     await page.waitForTimeout(100);
@@ -196,7 +198,8 @@ async function waitForController(page) {
     assert.match(d2.suggestedFilename(), /^winenote-backup-\d{8}\.txt$/);
     const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
     assert.equal(data.notes.length, 3);
-    // 보관 후 '보관하지 않은 기록' 안내가 사라짐
+    // 보관 후 '보관하지 않은 기록' 안내가 사라짐 (보관 표시가 기기에 기록된 뒤 뜨는 알림을 기다림)
+    await page.getByText('보관했어요.').waitFor();
     await page.goto(base);
     assert.equal(await page.getByText(/따로 보관하지 않은 기록/).count(), 0);
     assert.deepEqual(errs, []);
@@ -239,6 +242,7 @@ async function waitForController(page) {
     await page.getByRole('link', { name: /네비올로/ }).waitFor();
     await page.goto(base + '#/glossary');
     await page.getByText('타닌', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: '5차 (3월)' }).waitFor(); // 용어집 회차 표기
     await page.goto(base + '#/notes');
     await page.getByText('오프라인 연습 와인').waitFor();
     await ctx.setOffline(false);
@@ -256,7 +260,7 @@ async function waitForController(page) {
     await onboard(page, base2);
     await waitForController(page);
     await page.goto(base2 + '#/settings');
-    await page.getByText('버전 0.1.0').waitFor();
+    await page.getByText('버전 0.1.1').waitFor();
     const swPath = path.join(copy, 'sw.js');
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });

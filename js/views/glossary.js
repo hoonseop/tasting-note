@@ -9,11 +9,11 @@ export async function glossaryView() {
 
   const draw = () => {
     const q = search.value.trim();
-    box.replaceChildren(...rounds.map((r) => {
+    box.replaceChildren(...rounds.flatMap((r) => {
       const items = terms.filter((t) => t.round === r && (!q || (t.term + t.desc).includes(q)));
-      if (!items.length) return null;
+      if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
       return h('section', { class: 'group' },
-        h('h2', {}, sessions[r - 1] ? sessions[r - 1].label : `${r}회차`),
+        h('h2', {}, (sessions.find((s) => s.no === r) || {}).label || `${r}차`),
         h('dl', { class: 'glossary' }, items.map((t) => [h('dt', {}, t.term), h('dd', {}, t.desc)])),
       );
     }));

@@ -66,9 +66,9 @@ export async function notesView(mode = 'date') {
 
     if (mode === 'session') {
       const groups = [...L.sessions.map((s) => ({ key: s.id, title: s.label })), { key: null, title: '모임 밖에서 마신 와인' }];
-      listBox.replaceChildren(...groups.map((g) => {
+      listBox.replaceChildren(...groups.flatMap((g) => {
         const items = list.filter((n) => (n.session || null) === g.key);
-        if (!items.length) return null;
+        if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
         const shareHolder = h('div');
         return h('section', { class: 'group' },
           h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)),
@@ -85,9 +85,9 @@ export async function notesView(mode = 'date') {
       }));
     } else if (mode === 'grape') {
       const groups = [...L.varieties.map((v) => ({ key: v.id, title: v.name })), { key: 'other', title: '기타' }, { key: null, title: '품종을 고르지 않음' }];
-      listBox.replaceChildren(...groups.map((g) => {
+      listBox.replaceChildren(...groups.flatMap((g) => {
         const items = list.filter((n) => (n.grape || null) === g.key);
-        if (!items.length) return null;
+        if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
         return h('section', { class: 'group' }, h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)), items.map(noteItem));
       }));
     } else {
