@@ -25,6 +25,7 @@ export function kakaoView() {
       h('li', {}, '화면 아래 ', h('b', {}, '공유 버튼(네모에 위쪽 화살표)'), '을 누르세요.'),
       h('li', {}, h('b', {}, 'Safari로 열기'), '를 누르세요.'),
     ),
+    h('p', { class: 'muted' }, '기본 브라우저를 크롬으로 쓰면 크롬에서 열립니다.'),
   );
 
   mount(h('main', { class: 'page' },
@@ -43,10 +44,10 @@ export function kakaoView() {
 
 function iosSteps() {
   return h('section', { class: 'guide' },
-    h('h2', {}, '아이폰 (Safari)'),
-    h('img', { class: 'guide-img', src: './img/guide/home-ios.svg', alt: '아래 공유 버튼을 누르고, 홈 화면에 추가를 누른 뒤, 오른쪽 위 추가를 누릅니다.' }),
+    h('h2', {}, '아이폰'),
+    h('img', { class: 'guide-img', src: './img/guide/home-ios.svg', alt: '공유 버튼(크롬은 주소창 오른쪽, 사파리는 화면 아래)을 누르고, 홈 화면에 추가를 누른 뒤, 오른쪽 위 추가를 누릅니다.' }),
     h('ol', { class: 'steps' },
-      h('li', {}, '화면 아래 ', h('b', {}, '공유 버튼(네모에 위쪽 화살표)'), '을 누르세요.'),
+      h('li', {}, h('b', {}, '공유 버튼(네모에 위쪽 화살표)'), '을 누르세요. 사파리는 화면 아래, 크롬은 주소창 오른쪽에 있어요. 다른 브라우저는 공유 메뉴를 여세요.'),
       h('li', {}, '목록을 올려 ', h('b', {}, '홈 화면에 추가'), '를 누르세요.'),
       h('li', {}, '오른쪽 위 ', h('b', {}, '추가'), '를 누르세요.'),
       h('li', {}, '이제부터는 ', h('b', {}, '홈 화면의 와인 노트 아이콘'), '으로 여세요.'),
@@ -98,7 +99,7 @@ export function homeGuideView(mode) {
     h('h1', {}, isStandalone() ? '홈 화면에서 잘 열렸어요' : '홈 화면에 추가해 주세요'),
     isStandalone() ? h('p', { class: 'lead' }, '앞으로도 이 아이콘으로 열어 주세요.') : [
       before
-        ? h('p', { class: 'notice notice-warn' }, h('strong', {}, '아이폰은 꼭 먼저 해 주세요. '), 'Safari에서 쓴 기록은 오래 열지 않으면 지워질 수 있고, 홈 화면 아이콘으로 옮겨지지도 않아요.')
+        ? h('p', { class: 'notice notice-warn' }, h('strong', {}, '아이폰은 꼭 먼저 해 주세요. '), '브라우저에서 쓴 기록은 지워질 수 있고, 홈 화면 아이콘으로 옮겨지지도 않아요.')
         : h('p', { class: 'lead' }, '홈 화면에 아이콘을 만들어 두면 앱처럼 바로 열리고, 기록이 더 안전하게 남아요.'),
       installBtn,
       guides,

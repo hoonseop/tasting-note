@@ -10,6 +10,8 @@ const assert = require('assert/strict');
 const ROOT = path.resolve(__dirname, '..');
 const PHONE = { ...devices['Pixel 7'], deviceScaleFactor: 1 };
 const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 1 };
+const IPHONE_CHROME_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1';
+const IPHONE_FIREFOX_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/127.0 Mobile/15E148 Safari/605.1.15';
 
 const results = [];
 const external = [];
@@ -363,6 +365,7 @@ async function waitForController(page) {
       assert.equal(handoffs.filter((u) => u.startsWith('kakaotalk:')).length, 1, '다시 열었을 때 자동 전환을 또 시도함');
       await page.getByText('"다시 시도하기"를 누르거나').waitFor();
       assert.equal(await page.locator('img.guide-img').count(), 2);
+      await page.getByText('기본 브라우저를 크롬으로 쓰면 크롬에서 열립니다.').waitFor(); // 아이폰 설명
       for (const img of await page.locator('img.guide-img').all()) assert.ok(await img.evaluate((i) => i.complete && i.naturalWidth > 0), '안내 그림이 안 보임');
       // '다시 시도하기'는 누를 때만 한 번 더 시도
       await page.getByRole('button', { name: '다시 시도하기' }).click();
@@ -375,21 +378,28 @@ async function waitForController(page) {
     });
   }
 
-  await test('아이폰 사파리: 첫 기록 전에 홈 화면 추가를 강하게 권하고 "나중에"로 넘어갈 수 있다', async () => {
-    const ctx = await newContext({ ...IPHONE }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
-    await page.goto(base);
-    await page.getByRole('button', { name: '시작하기' }).click();
-    await page.fill('#nickname', '포도알');
-    await page.getByRole('button', { name: '다음' }).click();
-    await page.getByText('아이폰 (Safari)').waitFor();
-    await page.getByRole('button', { name: '나중에 할게요' }).click();
-    await page.getByRole('button', { name: /새 기록 쓰기/ }).click();
-    await page.getByText('아이폰은 꼭 먼저 해 주세요.').waitFor();
-    await page.getByRole('button', { name: '나중에 할게요' }).click();
-    await page.locator('main.step[data-step="name"]').waitFor();
-    assert.deepEqual(errs, []);
-    await ctx.close();
-  });
+  for (const [label, ua] of [['사파리', IPHONE.userAgent], ['크롬', IPHONE_CHROME_UA], ['Firefox', IPHONE_FIREFOX_UA]]) {
+    await test(`아이폰 ${label}: 홈 화면 추가 안내가 공유 버튼 위치(사파리·크롬)를 함께 알려 주고, 첫 기록 전 권유가 뜨며 "나중에"로 넘어갈 수 있다`, async () => {
+      const ctx = await newContext({ ...IPHONE, userAgent: ua }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+      await page.goto(base);
+      await page.getByRole('button', { name: '시작하기' }).click();
+      await page.fill('#nickname', '포도알');
+      await page.getByRole('button', { name: '다음' }).click();
+      await page.getByRole('heading', { name: '아이폰', exact: true }).waitFor();
+      await page.getByText('사파리는 화면 아래, 크롬은 주소창 오른쪽에 있어요.').waitFor();
+      await page.getByRole('button', { name: '나중에 할게요' }).click();
+      await page.getByRole('button', { name: /새 기록 쓰기/ }).click();
+      await page.getByText('아이폰은 꼭 먼저 해 주세요.').waitFor();
+      const main = await page.locator('main').innerText();
+      assert.ok(!/Safari|사파리에서 쓴/.test(main), '권유 화면에 사파리 전용 문구가 있음');
+      assert.match(main, /브라우저에서 쓴 기록은 지워질 수 있고/);
+      assert.match(main, /크롬은 주소창 오른쪽/);
+      await page.getByRole('button', { name: '나중에 할게요' }).click();
+      await page.locator('main.step[data-step="name"]').waitFor();
+      assert.deepEqual(errs, []);
+      await ctx.close();
+    });
+  }
 
   await test('처음 화면과 설정에 "시험판" 표시', async () => {
     const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
@@ -401,7 +411,6 @@ async function waitForController(page) {
     await ctx.close();
   });
 
-  const IPHONE_CHROME_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1';
   const fbCases = [
     ['아이폰 사파리', IPHONE, '아이폰', '사파리'],
     ['아이폰 크롬', { ...IPHONE, userAgent: IPHONE_CHROME_UA }, '아이폰', '크롬'],

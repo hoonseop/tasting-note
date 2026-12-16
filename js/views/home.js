@@ -10,7 +10,7 @@ export async function homeView() {
   const unsaved = await unsavedCount();
 
   const startNew = () => {
-    // 아이폰 사파리에서 첫 기록 전에는 홈 화면 추가를 강하게 권한다 ('나중에'로 넘어갈 수 있음)
+    // 아이폰(사파리·크롬 등 모든 브라우저, 홈 화면 앱이 아닐 때) 첫 기록 전에는 홈 화면 추가를 강하게 권한다 ('나중에'로 넘어갈 수 있음)
     if (isIOSBrowser() && count === 0 && !settings.get('homeGuideDismissedAt')) go('#/home-guide/before-first');
     else go('#/new');
   };

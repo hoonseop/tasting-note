@@ -11,7 +11,7 @@ export function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 }
 
-// 아이폰 사파리처럼 '홈 화면 추가'를 하지 않으면 기록이 지워질 수 있는 환경
+// 아이폰의 브라우저(사파리·크롬 등 모두)처럼 '홈 화면 추가'를 하지 않으면 기록이 지워질 수 있는 환경
 export function isIOSBrowser() {
   return isIOS && !isStandalone();
 }
