@@ -5,6 +5,7 @@ import { notes } from '../db.js';
 import { noteCard, sessionCard, shareButtons } from '../share.js';
 import { stamp } from '../backup.js';
 import { labelParts, grapeName, countryLabel } from '../note-model.js';
+import { getMeeting, notesByGlass, meetingNotes } from '../meetings.js';
 
 // 파일 이름은 영문으로 (한글 이름을 버리는 브라우저가 있음)
 const cardName = (kind) => `winenote-${kind}-${stamp()}-${Date.now().toString(36).slice(-4)}.png`;
@@ -19,7 +20,7 @@ async function lookups() {
   const enrich = (n) => ({
     ...n,
     grapeLabel: n.grape === 'other' ? (n.grapeOther ? `기타(${n.grapeOther})` : '기타') : (grapeMap[n.grape] || ''),
-    sessionLabel: sessionMap[n.session] || '',
+    sessionLabel: sessionMap[n.session] || n.meetingLabel || '',
     labelGrapeNames: (n.labelGrapes || []).map((g) => grapeName(g, varieties.varieties)),
     labelLine: labelParts(n, varieties.varieties).join(' · '),
   });
@@ -97,14 +98,19 @@ export async function notesView(mode = 'date') {
     if (!list.length) { listBox.replaceChildren(h('p', { class: 'empty' }, '찾는 기록이 없어요.')); return; }
 
     if (mode === 'session') {
-      const groups = [...L.sessions.map((s) => ({ key: s.id, title: s.label })), { key: null, title: '모임 밖에서 마신 와인' }];
+      // 회차 목록에 없는 모임(주최자가 날짜·이름을 직접 넣은 모임)은 모임 이름으로 묶는다
+      const groupKey = (n) => n.session || (n.meetingKey ? 'm:' + n.meetingKey : null);
+      const extra = [];
+      for (const n of list) if (!n.session && n.meetingKey && !extra.some((x) => x.key === 'm:' + n.meetingKey)) extra.push({ key: 'm:' + n.meetingKey, title: n.meetingLabel || '모임', compare: 'm:' + n.meetingKey });
+      const groups = [...L.sessions.map((s) => ({ key: s.id, title: s.label, compare: 's:' + s.id })), ...extra, { key: null, title: '모임 밖에서 마신 와인' }];
       listBox.replaceChildren(...groups.flatMap((g) => {
-        const items = list.filter((n) => (n.session || null) === g.key);
+        const items = list.filter((n) => groupKey(n) === g.key);
         if (!items.length) return []; // 빈 묶음은 아무것도 그리지 않음
         const shareHolder = h('div');
         return h('section', { class: 'group' },
           h('h2', {}, g.title, h('span', { class: 'count' }, ` ${items.length}개`)),
           items.map(noteItem),
+          g.compare && items.length >= 2 ? h('a', { class: 'btn btn-secondary', href: `#/compare/${g.compare}` }, '두세 개 나란히 비교하기') : null,
           g.key ? h('button', {
             type: 'button', class: 'btn btn-secondary',
             onclick: (e) => {
@@ -148,6 +154,14 @@ export async function noteDetailView(id) {
   if (!raw) { go('#/notes'); return; }
   const n = L.enrich(raw);
   const aromaList = [...(n.aromas || []).map(L.aromaLabel), ...(n.aromaCustom || [])];
+  const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
+  const locked = n.blind && meeting && meeting.result; // 채점한 블라인드 기록은 고칠 수 없다
+  // 공개된 모임 잔: 내가 생각한 품종과 실제 품종을 나란히
+  let actualGrape = '';
+  if (n.blind && meeting && meeting.answers && meeting.answers[n.glass]) {
+    const a = meeting.answers[n.glass].grape;
+    actualGrape = a === 'other' ? '기타' : grapeName(a, L.varieties);
+  } else if (n.revealed && n.labelGrapeNames.length) actualGrape = n.labelGrapeNames.join(', ');
 
   mount(topbar('기록 보기', '#/notes'), h('main', { class: 'page' },
     h('h1', {}, n.name),
@@ -185,15 +199,17 @@ export async function noteDetailView(id) {
       }),
     ),
     h('dl', { class: 'detail' },
-      row('내가 생각한 품종', n.grapeLabel),
+      row('내가 생각한 품종', n.grapeLabel || (actualGrape ? '고르지 않음' : '')),
+      row('실제 품종', actualGrape),
       row('음식과 함께', n.food),
     ),
+    meeting ? h('a', { class: 'btn btn-ghost', href: `#/meeting/${meeting.key}` }, `${meeting.label || '모임'} 화면으로`) : null,
 
     h('h2', {}, '이 기록 보관하기'),
     shareButtons(noteCard(n, L.aromaLabel), cardName('note'), { saveLabel: '사진으로 저장하기' }),
 
     h('div', { class: 'bottom-actions row' },
-      h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
+      locked ? null : h('a', { class: 'btn btn-secondary', href: `#/edit/${n.id}` }, '고치기'),
       h('button', {
         type: 'button', class: 'btn btn-danger',
         onclick: async () => {
@@ -212,7 +228,14 @@ export async function savedView(id) {
   const raw = await notes.get(id);
   if (!raw) { go('#/'); return; }
   const n = L.enrich(raw);
-  const isMeeting = !!n.session;
+  const isMeeting = !!(n.session || n.meetingKey);
+  const meeting = n.meetingKey ? await getMeeting(n.meetingKey) : null;
+  let nextGlass = -1;
+  if (meeting) {
+    const byGlass = notesByGlass(meeting, await meetingNotes(meeting.key));
+    nextGlass = byGlass.findIndex((x, i) => !x && i > n.glass);
+    if (nextGlass < 0) nextGlass = byGlass.findIndex((x) => !x);
+  }
 
   mount(h('main', { class: 'page' },
     h('p', { class: 'done-mark', 'aria-hidden': 'true' }, '✓'),
@@ -228,7 +251,9 @@ export async function savedView(id) {
     isMeeting ? homeGuideCard() : null,
 
     h('div', { class: 'bottom-actions' },
-      h('a', { class: 'btn btn-primary btn-xl', href: '#/new' }, '＋ 다음 잔 기록하기'),
+      meeting && nextGlass >= 0 ? h('a', { class: 'btn btn-primary btn-xl', href: `#/new/m/${meeting.key}/${nextGlass}` }, '＋ 다음 잔 기록하기')
+        : (meeting ? null : h('a', { class: 'btn btn-primary btn-xl', href: '#/new' }, '＋ 다음 잔 기록하기')),
+      meeting ? h('a', { class: meeting && nextGlass < 0 ? 'btn btn-primary btn-xl' : 'btn btn-secondary', href: `#/meeting/${meeting.key}` }, '모임 화면으로') : null,
       h('a', { class: 'btn btn-ghost', href: '#/' }, '처음 화면으로'),
     ),
   ));

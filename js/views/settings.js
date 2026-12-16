@@ -82,6 +82,7 @@ export async function settingsView() {
     ),
 
     h('p', { class: 'version muted' }, '버전 ', version, ' · ', h('span', { class: 'beta-tag inline' }, '시험판')),
+    h('p', { class: 'host-entry' }, h('a', { href: '#/host' }, '주최자')),
   ));
 }
 

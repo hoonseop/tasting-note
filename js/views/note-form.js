@@ -4,6 +4,11 @@ import { COLORS, DEPTHS, huesFor, NOSE_INTENSITY, SCALES, tanninMode } from '../
 import { notes, meta, newId } from '../db.js';
 import * as settings from '../settings.js';
 import { COUNTRIES, emptyLabel, normalizeNote, vintageError, toGrapeKey, hasLabel, LABEL_FIELDS } from '../note-model.js';
+import { getMeeting, meetingNotes, notesByGlass, glassName, recentMeeting } from '../meetings.js';
+import { colorLabel } from '../labels.js';
+
+// 블라인드에서 타닌을 묻지 않고 채점에서도 빼는 색(docs/requirements.md 2-3 결정 10)
+const BLIND_NO_TANNIN = ['white', 'sparkling', 'rose'];
 
 function emptyNote() {
   return {
@@ -15,16 +20,46 @@ function emptyNote() {
   };
 }
 
-export async function noteFormView(editId) {
+// mk: 모임 잔에서 쓰기 { key, glass }
+export async function noteFormView(editId, mk = null) {
   const [help, aromas, varieties, sessions] = await Promise.all([
     loadData('help'), loadData('aromas'), loadData('varieties'), loadData('sessions'),
   ]);
 
   let d;
+  let meeting = null;
+  let remember = true; // 최근 이름 목록에 넣을지(블라인드 잔, 공개 전 잔은 넣지 않음)
   if (editId) {
     const n = await notes.get(editId);
     if (!n) { go('#/notes'); return; }
     d = { ...emptyNote(), ...n };
+    if (d.meetingKey) {
+      meeting = await getMeeting(d.meetingKey);
+      remember = !d.blind && !d.pendingName;
+      // 정답을 받아 채점한 블라인드 기록은 고칠 수 없다
+      if (d.blind && meeting && meeting.result) { toast('정답을 받은 블라인드 기록은 고칠 수 없어요.'); go(`#/note/${editId}`); return; }
+    }
+  } else if (mk) {
+    meeting = await getMeeting(mk.key);
+    const gi = Number(mk.glass);
+    const g = meeting && meeting.glasses[gi];
+    if (!g) { go(meeting ? `#/meeting/${mk.key}` : '#/receive'); return; }
+    if (meeting.type === 'blind' && meeting.result) { go(`#/meeting/${mk.key}`); return; }
+    const existing = notesByGlass(meeting, await meetingNotes(mk.key))[gi];
+    if (existing) { go(`#/edit/${existing.id}`); return; }
+    d = {
+      ...emptyNote(), meetingKey: meeting.key, glass: gi, meetingLabel: meeting.label || '',
+      date: meeting.date || today(), session: meeting.session || null, color: g.color,
+    };
+    if (meeting.type === 'blind') {
+      // 블라인드: 이름·품종은 정답 공개 전까지 어디에도 없다
+      d.name = glassName(meeting, gi); d.blind = true; remember = false;
+    } else if (g.hidden && !g.revealed) {
+      d.name = `${glassName(meeting, gi)} (나중에 공개)`; d.pendingName = true; remember = false;
+    } else {
+      d.name = g.name || glassName(meeting, gi);
+      for (const k of LABEL_FIELDS) d[k] = Array.isArray(g[k]) ? [...g[k]] : (g[k] ?? d[k]);
+    }
   } else {
     const draft = await meta.get('draft');
     if (draft && draft.name && !draft.id) {
@@ -33,24 +68,29 @@ export async function noteFormView(editId) {
     } else d = emptyNote();
   }
 
-  const saveDraft = () => { if (!editId) meta.set('draft', d); };
+  const inMeeting = !!d.meetingKey;
+  const saveDraft = () => { if (!editId && !inMeeting) meta.set('draft', d); };
+  const tasting = editId || inMeeting ? null : await recentMeeting('tasting');
+  const noTannin = () => tanninMode(d.color) === 'hidden' || (d.blind && BLIND_NO_TANNIN.includes(d.color));
+  // 모임 잔에서 쓸 때는 이름·종류·날짜를 이미 알고 있으니 건너뛴다
+  const glassTitle = inMeeting ? `${d.name} · ${colorLabel(d.color)}` : '';
 
   // ---- 단계 정의 ----
   const steps = [
-    { key: 'name', title: '어떤 와인인가요?', required: () => d.name.trim() !== '', validate: () => vintageError(d.vintage), render: stepName },
-    { key: 'color', title: '와인 종류를 골라 주세요', required: () => !!d.color, render: stepColor },
-    { key: 'date', title: '언제 마셨나요?', render: stepDate },
+    { key: 'name', title: '어떤 와인인가요?', skip: () => inMeeting, required: () => d.name.trim() !== '', validate: () => vintageError(d.vintage), render: stepName },
+    { key: 'color', title: '와인 종류를 골라 주세요', skip: () => inMeeting, required: () => !!d.color, render: stepColor },
+    { key: 'date', title: '언제 마셨나요?', skip: () => inMeeting, render: stepDate },
     { key: 'depth', group: '외관', title: '색이 얼마나 진한가요?', render: () => single('depth', DEPTHS, help.depth) },
     { key: 'hue', group: '외관', title: '어떤 색인가요?', render: () => single('hue', huesFor(d.color), help.hue) },
     { key: 'noseIntensity', group: '향', title: '향이 얼마나 강한가요?', render: () => single('noseIntensity', NOSE_INTENSITY, help.noseIntensity) },
     { key: 'aromas', group: '향', title: '어떤 향이 나나요?', render: stepAromas },
     ...SCALES.map((s) => ({
       key: s.id, group: '맛', title: `${s.label}는 어떤가요?`,
-      skip: () => s.id === 'tannin' && tanninMode(d.color) === 'hidden',
+      skip: () => s.id === 'tannin' && noTannin(),
       render: () => single(s.id, s.options, help[s.id],
         s.id === 'tannin' && tanninMode(d.color) === 'optional' ? '로제·스위트 와인은 떫은맛이 없을 수 있어요. 느껴지지 않으면 고르지 말고 다음을 누르세요.' : null),
     })),
-    { key: 'grape', title: '내가 생각한 품종은?', render: stepGrape },
+    { key: 'grape', title: d.blind ? '이 잔의 품종은 무엇일까요?' : '내가 생각한 품종은?', render: stepGrape },
     { key: 'food', title: '음식과 함께 마셔 보니 어땠나요?', render: stepFood },
     { key: 'comment', title: '한 줄 소감과 마음에 든 정도', render: stepComment, last: true },
   ];
@@ -83,6 +123,7 @@ export async function noteFormView(editId) {
       h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '1', 'aria-valuemax': String(list.length), 'aria-valuenow': String(index + 1) },
         h('div', { class: 'progress-bar', style: { width: `${((index + 1) / list.length) * 100}%` } })),
       h('main', { class: 'page step', 'data-step': step.key },
+        glassTitle ? h('p', { class: 'step-glass' }, glassTitle) : null,
         step.group ? h('p', { class: 'step-group' }, step.group) : null,
         h('h1', {}, step.title),
         body,
@@ -94,6 +135,7 @@ export async function noteFormView(editId) {
 
   async function quit() {
     if (editId) { go(`#/note/${editId}`); return; }
+    if (inMeeting) { go(`#/meeting/${d.meetingKey}`); return; }
     saveDraft();
     if (d.name) toast('쓰던 기록은 저장해 두었어요. 다음에 이어서 쓸 수 있어요.');
     go('#/');
@@ -105,9 +147,9 @@ export async function noteFormView(editId) {
       ...d, name: d.name.trim(), producer: d.producer.trim(), region: d.region.trim(),
       id: d.id || newId(), createdAt: d.createdAt || now, updatedAt: now,
     });
-    if (tanninMode(note.color) === 'hidden') note.tannin = null;
+    if (noTannin()) note.tannin = null;
     await notes.put(note);
-    await settings.rememberWine(note);
+    if (remember) await settings.rememberWine(note);
     if (!editId) await meta.remove('draft');
     go(`#/saved/${note.id}`);
   }
@@ -118,7 +160,15 @@ export async function noteFormView(editId) {
     input.addEventListener('input', () => { d.name = input.value; });
     const recent = settings.recentWines();
     const labelBox = labelSection();
+    const today_ = tasting ? tasting.glasses.map((g, i) => ({ g, i })).filter(({ g }) => !g.hidden || g.revealed) : [];
     return [
+      today_.length ? [
+        h('p', { class: 'field-label' }, `오늘 모임 잔에서 고르기 (${tasting.label || '오늘 모임'})`),
+        h('div', { class: 'chips' }, today_.map(({ g, i }) => h('button', {
+          type: 'button', class: 'chip',
+          onclick: async () => { await meta.remove('draft'); go(`#/new/m/${tasting.key}/${i}`); },
+        }, `${glassName(tasting, i)} · ${g.name || ''}`))),
+      ] : null,
       h('label', { class: 'field-label', for: 'wine-name' }, '와인 이름'),
       input,
       recent.length ? [
@@ -310,7 +360,7 @@ export async function noteFormView(editId) {
     other.addEventListener('input', () => { d.grapeOther = other.value; });
     return [
       h('div', { class: 'help-row' }, helpButton(help.grape)),
-      h('p', { class: 'muted' }, '라벨을 보지 않고, 맛과 향으로 짐작해 보는 거예요. 고르지 않아도 돼요.'),
+      h('p', { class: 'muted' }, d.blind ? '맛과 향으로 짐작해 하나만 골라요. 정답과 같으면 맞힌 거예요.' : '라벨을 보지 않고, 맛과 향으로 짐작해 보는 거예요. 고르지 않아도 돼요.'),
       choiceGroup(opts, d.grape, (v) => { d.grape = v; other.hidden = v !== 'other'; }, { label: '품종' }),
       other,
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { d.grape = null; show(); } }, '고른 것 지우기'),

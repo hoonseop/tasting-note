@@ -78,11 +78,11 @@ function header(api, title, sub) {
   api.gap(170 - api.y + 50);
 }
 
-function footer(api) {
+function footer(api, { noNick = false } = {}) {
   api.gap(30);
   api.rect(PAD, api.y, W - PAD * 2, 3, '#e5d6d6');
   api.gap(24);
-  const nick = settings.get('shareNickname') ? settings.get('nickname') : '';
+  const nick = !noNick && settings.get('shareNickname') ? settings.get('nickname') : '';
   api.text((nick ? `${nick} · ` : '') + '와인 시음 노트', 30, { color: '#555' });
   api.gap(40);
 }
@@ -157,6 +157,38 @@ export function sessionCard(title, notes) {
   }));
 }
 
+// 블라인드 결과 카드·수료 카드 (별칭, 날짜, 모임 이름, 구조 점수, 맞힌 품종 수)
+export function blindCard(m, r) {
+  const nick = settings.get('shareNickname') ? settings.get('nickname') : '';
+  const passed = r.cert && r.passed;
+  return render(layout((api) => {
+    header(api, passed ? '블라인드 수료 카드' : (r.cert ? '블라인드 결과 카드' : '블라인드 연습 결과'), formatDate(m.date) + (m.label ? ` · ${m.label}` : ''));
+    if (nick) api.text(nick, 52, { weight: 800 });
+    if (passed) { api.gap(6); api.text('수료 기준을 넘었어요. 축하해요!', 40, { weight: 700, color: WINE }); }
+    api.gap(20);
+    api.text(`구조 점수  ${r.percent}%  (${r.correct} / ${r.total})`, 44, { weight: 700 });
+    api.text(`맞힌 품종  ${r.grapes} / ${r.glassCount}잔`, 44, { weight: 700 });
+    api.gap(10);
+    api.text('구조: 산도·타닌·바디가 주최자 기준과 같은 비율', 28, { color: '#666' });
+    if (r.cert) api.text('수료 기준: 구조 70% 이상, 품종 5잔 중 3잔 이상', 28, { color: '#666' });
+    footer(api, { noNick: true });
+  }));
+}
+
+export function kitCard(m, k) {
+  const nick = settings.get('shareNickname') ? settings.get('nickname') : '';
+  return render(layout((api) => {
+    header(api, '구조 보정 키트', formatDate(m.date) + (m.label ? ` · ${m.label}` : ''));
+    if (nick) api.text(nick, 48, { weight: 800 });
+    api.gap(10);
+    if (k.p1 != null) api.text(`연습 1 순서대로  ${k.p1} / 4`, 42, { weight: 700 });
+    if (k.p2 != null) api.text(`연습 2 섞어서 맞히기  ${k.p2} / 4`, 42, { weight: 700 });
+    api.gap(10);
+    api.text('레몬즙 → 산도, 설탕 → 단맛, 보드카 → 알코올, 홍차 → 타닌', 30, { color: '#555' });
+    footer(api, { noNick: true });
+  }));
+}
+
 // ---- 보내기·저장 ----
 
 export function download(blob, filename) {
@@ -172,11 +204,11 @@ export function canShareFile(file) {
 }
 
 // 공유 창은 버튼을 누른 순간에 바로 열어야 하므로, 파일을 미리 만들어 둔 뒤 버튼을 보여 준다.
-export function shareButtons(blobPromise, filename, { sendLabel = '카카오톡으로 보내기', saveLabel = '파일로 저장하기', onDone } = {}) {
+export function shareButtons(blobPromise, filename, { sendLabel = '카카오톡으로 보내기', saveLabel = '파일로 저장하기', onDone, hint: hintText } = {}) {
   let file = null;
   const send = h('button', { type: 'button', class: 'btn btn-primary', disabled: true }, '준비 중…');
   const save = h('button', { type: 'button', class: 'btn btn-secondary', disabled: true }, saveLabel);
-  const hint = h('p', { class: 'hint' }, '카카오톡을 고른 뒤 "나와의 채팅"을 누르면 나에게 보내져요.');
+  const hint = h('p', { class: 'hint' }, hintText || '카카오톡을 고른 뒤 "나와의 채팅"을 누르면 나에게 보내져요.');
   const wrap = h('div', { class: 'share-box' }, send, hint, save);
 
   blobPromise.then((blob) => {
