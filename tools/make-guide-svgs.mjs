@@ -62,6 +62,8 @@ const sheet = (sx, sy, sw, sh, items, hi, top = 0.42) => {
   return s;
 };
 
+const shareIcon = (x, y) => `<g transform="translate(${x} ${y})" fill="none" stroke="#1a73e8" stroke-width="2.5"><path d="M4 10v16h18V10"/><path d="M13 2v16M7 8l6-6 6 6"/></g>`;
+
 const guides = {
   'img/guide/kakao-android.svg': svg([
     (sx, sy, sw, sh) => pageLines(sx, sy, sw) + rect(sx, sy + sh - 44, sw, 44, { fill: '#fff', rx: 0 })
@@ -78,11 +80,16 @@ const guides = {
     (sx, sy, sw, sh) => pageLines(sx, sy, sw) + sheet(sx, sy, sw, sh, ['링크 복사', 'Safari로 열기', '공유하기'], 1, 0.56),
   ], '공유 버튼 → Safari로 열기'),
 
+  // 아이폰은 브라우저마다 공유 버튼 자리만 다르다: 크롬은 주소창 오른쪽, 사파리는 화면 아래
   'img/guide/home-ios.svg': svg([
-    (sx, sy, sw, sh) => pageLines(sx, sy, sw) + rect(sx, sy + sh - 44, sw, 44, { fill: '#fff', rx: 0 })
-      + `<g transform="translate(${sx + sw / 2 - 13} ${sy + sh - 38})" fill="none" stroke="#1a73e8" stroke-width="2.5"><path d="M4 10v16h18V10"/><path d="M13 2v16M7 8l6-6 6 6"/></g>`
-      + mark(sx + sw / 2 - 20, sy + sh - 42, 40, 38),
-    (sx, sy, sw, sh) => pageLines(sx, sy, sw) + sheet(sx, sy, sw, sh, ['복사', '읽기 목록에 추가', '홈 화면에 추가', '책갈피 추가'], 2, 0.4),
+    (sx, sy, sw, sh) => rect(sx, sy, sw, 40, { fill: '#fff', rx: 0 }) + rect(sx + 8, sy + 9, sw - 52, 22, { fill: '#eee', rx: 11 })
+      + shareIcon(sx + sw - 33, sy + 5) + mark(sx + sw - 38, sy + 2, 34, 34)
+      + text(sx + sw - 8, sy + 66, '크롬은 여기', { size: 14, weight: 800, fill: '#e00000', anchor: 'end' })
+      + pageLines(sx, sy, sw, 90, 220)
+      + text(sx + sw / 2, sy + sh - 62, '사파리는 여기', { size: 14, weight: 800, fill: '#e00000', anchor: 'middle' })
+      + rect(sx, sy + sh - 44, sw, 44, { fill: '#fff', rx: 0 })
+      + shareIcon(sx + sw / 2 - 13, sy + sh - 38) + mark(sx + sw / 2 - 20, sy + sh - 42, 40, 38),
+    (sx, sy, sw, sh) => pageLines(sx, sy, sw) + sheet(sx, sy, sw, sh, ['복사', '책갈피 추가', '홈 화면에 추가', '찾기'], 2, 0.4),
     (sx, sy, sw, sh) => rect(sx, sy, sw, 40, { fill: '#fff', rx: 0 }) + text(sx + 10, sy + 26, '취소', { size: 14, fill: '#1a73e8' })
       + text(sx + sw - 12, sy + 26, '추가', { size: 15, weight: 800, fill: '#1a73e8', anchor: 'end' }) + mark(sx + sw - 46, sy + 8, 40, 26)
       + rect(sx + 16, sy + 60, 52, 52, { fill: '#7a1f3d', rx: 12 }) + text(sx + 80, sy + 92, '와인 노트', { size: 15, weight: 700 }),

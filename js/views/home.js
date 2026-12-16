@@ -10,13 +10,14 @@ export async function homeView() {
   const unsaved = await unsavedCount();
 
   const startNew = () => {
-    // 아이폰 사파리에서 첫 기록 전에는 홈 화면 추가를 강하게 권한다 ('나중에'로 넘어갈 수 있음)
+    // 아이폰(사파리·크롬 등 모든 브라우저, 홈 화면 앱이 아닐 때) 첫 기록 전에는 홈 화면 추가를 강하게 권한다 ('나중에'로 넘어갈 수 있음)
     if (isIOSBrowser() && count === 0 && !settings.get('homeGuideDismissedAt')) go('#/home-guide/before-first');
     else go('#/new');
   };
 
   mount(h('main', { class: 'page home' },
     h('h1', { class: 'home-title' }, '와인 시음 노트'),
+    h('p', { class: 'beta-tag' }, '시험판'),
     nick ? h('p', { class: 'lead' }, `${nick}님, 반가워요.`) : null,
     h('p', { class: 'muted' }, `지금까지 쓴 기록 ${count}개`),
 

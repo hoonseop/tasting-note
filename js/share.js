@@ -93,6 +93,15 @@ function section(api, label) {
   api.gap(4);
 }
 
+// 향: '세기: 중간' 줄과 향 목록 줄을 나눈다(기록 보기 화면과 같은 방식)
+export function noseLines(note, aromaLabel) {
+  const lines = [];
+  if (note.noseIntensity != null) lines.push(`세기: ${NOSE_INTENSITY[note.noseIntensity]}`);
+  const aromas = [...(note.aromas || []).map(aromaLabel), ...(note.aromaCustom || [])];
+  if (aromas.length) lines.push(aromas.join(', '));
+  return lines;
+}
+
 export function noteCard(note, aromaLabel) {
   return render(layout((api) => {
     header(api, '와인 시음 노트', formatDate(note.date) + (note.sessionLabel ? ` · ${note.sessionLabel}` : ''));
@@ -106,8 +115,9 @@ export function noteCard(note, aromaLabel) {
     api.text(look || '-', 36);
 
     section(api, '향');
-    const aromas = [...(note.aromas || []).map(aromaLabel), ...(note.aromaCustom || [])];
-    api.text((note.noseIntensity != null ? `강도 ${NOSE_INTENSITY[note.noseIntensity]}` : '') + (aromas.length ? `  ${aromas.join(', ')}` : ''), 36);
+    const nose = noseLines(note, aromaLabel);
+    if (!nose.length) api.text('-', 36);
+    for (const line of nose) api.text(line, 36);
 
     section(api, '맛');
     for (const s of SCALES) {

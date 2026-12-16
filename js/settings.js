@@ -6,7 +6,7 @@ const DEFAULTS = {
   fontSize: 'normal',      // normal | large | xlarge
   shareNickname: true,     // 공유 이미지에 닉네임 넣기
   welcomeDone: false,
-  homeGuideDismissedAt: 0, // 아이폰 사파리 '나중에' 누른 시각
+  homeGuideDismissedAt: 0, // 아이폰 첫 기록 전 권유에서 '나중에' 누른 시각
   lastBackupAt: 0,
   recentNames: [],
 };
