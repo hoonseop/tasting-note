@@ -3,6 +3,7 @@ import { h, mount, go, helpButton, choiceGroup, today, loadData, toast } from '.
 import { COLORS, DEPTHS, huesFor, NOSE_INTENSITY, SCALES, tanninMode } from '../labels.js';
 import { notes, meta, newId } from '../db.js';
 import * as settings from '../settings.js';
+import { COUNTRIES, emptyLabel, normalizeNote, vintageError, toGrapeKey, hasLabel, LABEL_FIELDS } from '../note-model.js';
 
 function emptyNote() {
   return {
@@ -10,6 +11,7 @@ function emptyNote() {
     depth: null, hue: null, noseIntensity: null, aromas: [], aromaCustom: [],
     sweetness: null, acidity: null, tannin: null, alcohol: null, body: null, finish: null,
     grape: null, grapeOther: '', food: '', comment: '', rating: 0,
+    ...emptyLabel(),
   };
 }
 
@@ -27,7 +29,7 @@ export async function noteFormView(editId) {
     const draft = await meta.get('draft');
     if (draft && draft.name && !draft.id) {
       const resume = await askResume(draft);
-      d = resume ? { ...emptyNote(), ...draft } : emptyNote();
+      d = resume ? normalizeNote({ ...emptyNote(), ...draft }) : emptyNote();
     } else d = emptyNote();
   }
 
@@ -35,7 +37,7 @@ export async function noteFormView(editId) {
 
   // ---- 단계 정의 ----
   const steps = [
-    { key: 'name', title: '어떤 와인인가요?', required: () => d.name.trim() !== '', render: stepName },
+    { key: 'name', title: '어떤 와인인가요?', required: () => d.name.trim() !== '', validate: () => vintageError(d.vintage), render: stepName },
     { key: 'color', title: '와인 종류를 골라 주세요', required: () => !!d.color, render: stepColor },
     { key: 'date', title: '언제 마셨나요?', render: stepDate },
     { key: 'depth', group: '외관', title: '색이 얼마나 진한가요?', render: () => single('depth', DEPTHS, help.depth) },
@@ -48,7 +50,7 @@ export async function noteFormView(editId) {
       render: () => single(s.id, s.options, help[s.id],
         s.id === 'tannin' && tanninMode(d.color) === 'optional' ? '로제·스위트 와인은 떫은맛이 없을 수 있어요. 느껴지지 않으면 고르지 말고 다음을 누르세요.' : null),
     })),
-    { key: 'grape', title: '어떤 품종 같나요?', render: stepGrape },
+    { key: 'grape', title: '내가 생각한 품종은?', render: stepGrape },
     { key: 'food', title: '음식과 함께 마셔 보니 어땠나요?', render: stepFood },
     { key: 'comment', title: '한 줄 소감과 마음에 든 정도', render: stepComment, last: true },
   ];
@@ -59,11 +61,13 @@ export async function noteFormView(editId) {
     const list = visible();
     const step = list[index];
     const body = step.render();
-    const err = h('p', { class: 'error', hidden: true }, '먼저 골라 주세요.');
+    const err = h('p', { class: 'error', hidden: true, role: 'alert' }, '먼저 골라 주세요.');
     const next = h('button', {
       type: 'button', class: 'btn btn-primary btn-xl',
       onclick: async () => {
-        if (step.required && !step.required()) { err.hidden = false; return; }
+        if (step.required && !step.required()) { err.textContent = '먼저 골라 주세요.'; err.hidden = false; return; }
+        const msg = step.validate && step.validate();
+        if (msg) { err.textContent = msg; err.hidden = false; return; }
         if (step.last) { await save(); return; }
         index++; saveDraft(); show();
       },
@@ -97,10 +101,13 @@ export async function noteFormView(editId) {
 
   async function save() {
     const now = Date.now();
-    const note = { ...d, name: d.name.trim(), id: d.id || newId(), createdAt: d.createdAt || now, updatedAt: now };
+    const note = normalizeNote({
+      ...d, name: d.name.trim(), producer: d.producer.trim(), region: d.region.trim(),
+      id: d.id || newId(), createdAt: d.createdAt || now, updatedAt: now,
+    });
     if (tanninMode(note.color) === 'hidden') note.tannin = null;
     await notes.put(note);
-    await settings.rememberName(note.name);
+    await settings.rememberWine(note);
     if (!editId) await meta.remove('draft');
     go(`#/saved/${note.id}`);
   }
@@ -109,17 +116,110 @@ export async function noteFormView(editId) {
   function stepName() {
     const input = h('input', { class: 'input', type: 'text', id: 'wine-name', maxlength: '60', value: d.name, placeholder: '라벨에 적힌 이름', autocomplete: 'off' });
     input.addEventListener('input', () => { d.name = input.value; });
-    const recent = settings.get('recentNames') || [];
+    const recent = settings.recentWines();
+    const labelBox = labelSection();
     return [
       h('label', { class: 'field-label', for: 'wine-name' }, '와인 이름'),
       input,
       recent.length ? [
         h('p', { class: 'field-label' }, '최근에 쓴 이름에서 고르기'),
-        h('div', { class: 'chips' }, recent.map((n) => h('button', {
-          type: 'button', class: 'chip', onclick: () => { d.name = n; input.value = n; },
-        }, n))),
+        h('div', { class: 'chips' }, recent.map((w) => h('button', {
+          type: 'button', class: 'chip',
+          onclick: () => {
+            // 이름과 그때 적은 라벨 정보를 함께 채운다
+            d.name = w.name; input.value = w.name;
+            for (const k of LABEL_FIELDS) d[k] = Array.isArray(w[k]) ? [...w[k]] : w[k];
+            labelBox.replaceWith(labelSection(hasLabel(d)));
+          },
+        }, w.name))),
       ] : null,
+      labelBox,
     ];
+  }
+
+  // 라벨 정보 더 적기(선택): 접어 두고, 펼치지 않으면 지금과 같은 흐름
+  function labelSection(open = hasLabel(d)) {
+    const box = h('details', { class: 'label-more', id: 'label-more', open: open || null });
+    const fieldHelp = (key) => h('div', { class: 'help-row' }, helpButton(help[key]));
+
+    // 빈티지
+    const vint = h('input', { class: 'input', type: 'text', id: 'vintage', inputmode: 'numeric', maxlength: '4', placeholder: '예: 2019', value: d.vintage === 'NV' ? '' : d.vintage, autocomplete: 'off' });
+    const nvBtn = h('button', { type: 'button', class: 'chip' + (d.vintage === 'NV' ? ' selected' : ''), 'aria-pressed': String(d.vintage === 'NV') }, 'NV');
+    vint.addEventListener('input', () => {
+      d.vintage = vint.value.trim();
+      nvBtn.classList.remove('selected'); nvBtn.setAttribute('aria-pressed', 'false');
+    });
+    nvBtn.addEventListener('click', () => {
+      const on = d.vintage !== 'NV';
+      d.vintage = on ? 'NV' : '';
+      vint.value = '';
+      nvBtn.classList.toggle('selected', on); nvBtn.setAttribute('aria-pressed', String(on));
+    });
+
+    const producer = h('input', { class: 'input', type: 'text', id: 'producer', maxlength: '60', value: d.producer, placeholder: '라벨에 적힌 만든 곳', autocomplete: 'off' });
+    producer.addEventListener('input', () => { d.producer = producer.value; });
+    const region = h('input', { class: 'input', type: 'text', id: 'region', maxlength: '40', value: d.region, placeholder: '예: 토스카나, 나파 밸리', autocomplete: 'off' });
+    region.addEventListener('input', () => { d.region = region.value; });
+
+    // 라벨에 적힌 품종: 8품종 여러 개 + 직접 입력
+    const grapeChips = h('div', { class: 'chips', role: 'group', 'aria-label': '라벨에 적힌 품종' });
+    const customList = h('div', { class: 'chips' });
+    const drawGrapes = () => {
+      grapeChips.replaceChildren(...varieties.varieties.map((v) => {
+        const on = d.labelGrapes.includes(v.id);
+        return h('button', {
+          type: 'button', class: 'chip' + (on ? ' selected' : ''), 'aria-pressed': String(on),
+          onclick: () => { d.labelGrapes = on ? d.labelGrapes.filter((g) => g !== v.id) : [...d.labelGrapes, v.id]; drawGrapes(); },
+        }, v.name);
+      }));
+      customList.replaceChildren(...d.labelGrapes.filter((g) => !varieties.varieties.some((v) => v.id === g)).map((g) => h('button', {
+        type: 'button', class: 'chip selected', 'aria-label': `${g} 지우기`,
+        onclick: () => { d.labelGrapes = d.labelGrapes.filter((x) => x !== g); drawGrapes(); },
+      }, g, ' ✕')));
+    };
+    drawGrapes();
+    const custom = h('input', { class: 'input', type: 'text', id: 'label-grape-custom', maxlength: '30', placeholder: '예: 메를로', autocomplete: 'off' });
+    const addCustom = () => {
+      const key = toGrapeKey(custom.value, varieties.varieties);
+      if (key && !d.labelGrapes.includes(key)) { d.labelGrapes = [...d.labelGrapes, key]; drawGrapes(); }
+      custom.value = '';
+    };
+    custom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } });
+
+    function countryPicker() {
+      const holder = h('div', {});
+      // 나라는 작은 칩으로 하나만 고른다(12개라 큰 버튼이면 화면이 너무 길어진다). 다시 누르면 지워진다.
+      const draw = () => holder.replaceChildren(h('div', { class: 'chips', role: 'radiogroup', 'aria-label': '나라' },
+        COUNTRIES.map((c) => h('button', {
+          type: 'button', class: 'chip' + (d.country === c.id ? ' selected' : ''), role: 'radio', 'aria-checked': String(d.country === c.id),
+          onclick: () => { d.country = d.country === c.id ? null : c.id; draw(); },
+        }, c.label))));
+      draw();
+      return holder;
+    }
+
+    box.append(
+      h('summary', {}, '라벨 정보 더 적기(선택)'),
+      h('p', { class: 'muted' }, '라벨을 보고 아는 것만 적어요. 비워 둬도 돼요.'),
+      h('label', { class: 'field-label', for: 'vintage' }, '빈티지'),
+      fieldHelp('vintage'),
+      h('div', { class: 'inline-form' }, vint, nvBtn),
+      h('label', { class: 'field-label', for: 'producer' }, '생산자'),
+      fieldHelp('producer'),
+      producer,
+      h('p', { class: 'field-label' }, '산지'),
+      fieldHelp('origin'),
+      countryPicker(),
+      h('label', { class: 'field-label', for: 'region' }, '지역'),
+      region,
+      h('p', { class: 'field-label' }, '라벨에 적힌 품종'),
+      fieldHelp('labelGrapes'),
+      h('p', { class: 'muted' }, '라벨에 적힌 사실이에요. 내가 짐작한 품종은 뒤에서 따로 골라요. 여러 개 골라도 돼요.'),
+      grapeChips,
+      h('div', { class: 'inline-form' }, custom, h('button', { type: 'button', class: 'btn btn-secondary', onclick: addCustom }, '넣기')),
+      customList,
+    );
+    return box;
   }
 
   function stepColor() {
@@ -210,7 +310,7 @@ export async function noteFormView(editId) {
     other.addEventListener('input', () => { d.grapeOther = other.value; });
     return [
       h('div', { class: 'help-row' }, helpButton(help.grape)),
-      h('p', { class: 'muted' }, '고르지 않아도 돼요.'),
+      h('p', { class: 'muted' }, '라벨을 보지 않고, 맛과 향으로 짐작해 보는 거예요. 고르지 않아도 돼요.'),
       choiceGroup(opts, d.grape, (v) => { d.grape = v; other.hidden = v !== 'other'; }, { label: '품종' }),
       other,
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { d.grape = null; show(); } }, '고른 것 지우기'),

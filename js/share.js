@@ -108,6 +108,7 @@ export function noteCard(note, aromaLabel) {
     api.text(note.name || '(이름 없음)', 60, { weight: 800, lh: 1.25 });
     api.gap(8);
     api.text(colorLabel(note.color), 36, { color: '#333' });
+    if (note.labelLine) api.text(note.labelLine, 32, { color: '#555' });
     api.text(stars(note.rating), 56, { color: '#b8860b' });
 
     section(api, '외관');
@@ -133,7 +134,7 @@ export function noteCard(note, aromaLabel) {
       api.gap(62);
     }
 
-    if (note.grape) { section(api, '품종 추측'); api.text(note.grapeLabel || '', 36); }
+    if (note.grape) { section(api, '내가 생각한 품종'); api.text(note.grapeLabel || '', 36); }
     if (note.food) { section(api, '음식과 함께'); api.text(note.food, 34); }
     if (note.comment) { section(api, '한 줄 소감'); api.text(note.comment, 38, { weight: 600 }); }
     footer(api);
@@ -145,7 +146,8 @@ export function sessionCard(title, notes) {
     header(api, title, `${notes.length}잔의 기록`);
     for (const n of notes) {
       api.text(n.name || '(이름 없음)', 44, { weight: 700, lh: 1.3 });
-      api.text(`${colorLabel(n.color)}  ${stars(n.rating)}` + (n.grapeLabel ? `  · ${n.grapeLabel}` : ''), 32, { color: '#333' });
+      if (n.labelLine) api.text(n.labelLine, 30, { color: '#555' });
+      api.text(`${colorLabel(n.color)}  ${stars(n.rating)}` + (n.grapeLabel ? `  · ${n.grapeLabel}(추측)` : ''), 32, { color: '#333' });
       if (n.comment) api.text(n.comment, 32, { color: '#444' });
       api.gap(12);
       api.rect(PAD, api.y, W - PAD * 2, 2, '#eee2e2');

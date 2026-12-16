@@ -1,6 +1,6 @@
 // 오프라인에서도 앱이 열리도록 파일을 휴대폰에 저장해 두는 일꾼(서비스 워커).
 // ▶ PR마다 아래 버전 번호를 올린다. 이 숫자가 바뀌면 참석자 휴대폰에 "새 버전이 있습니다"가 뜬다.
-const VERSION = '0.1.3';
+const VERSION = '0.1.4';
 
 const CACHE = 'tasting-note-' + VERSION;
 
@@ -19,6 +19,7 @@ const FILES = [
   './js/update.js',
   './js/share.js',
   './js/feedback.js',
+  './js/note-model.js',
   './js/backup.js',
   './js/views/home.js',
   './js/views/welcome.js',

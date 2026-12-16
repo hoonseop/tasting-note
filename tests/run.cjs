@@ -206,6 +206,8 @@ async function waitForController(page) {
     assert.match(d2.suggestedFilename(), /^winenote-backup-\d{8}\.txt$/);
     const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
     assert.equal(data.notes.length, 3);
+    assert.equal(data.format, 2, '보관 파일 형식이 2가 아님');
+    assert.ok(data.notes.every((n) => n.v === 2 && Array.isArray(n.labelGrapes)), '기록 형식 표시가 없음');
     // 보관 후 '보관하지 않은 기록' 안내가 사라짐 (보관 표시가 기기에 기록된 뒤 뜨는 알림을 기다림)
     await page.getByText('보관했어요.').waitFor();
     await page.goto(base);
@@ -234,6 +236,194 @@ async function waitForController(page) {
     await page.getByText(/파일을 읽을 수 없어요/).waitFor();
     assert.deepEqual(errs, []);
     await ctx.close();
+  });
+
+  await test('라벨 정보(선택): 접혀 있고, 적으면 상세·검색·품종별 묶기·최근 이름에 반영된다', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.goto(base + '#/new');
+    const more = page.locator('details#label-more');
+    assert.equal(await more.getAttribute('open'), null, '라벨 정보 칸이 처음부터 펼쳐져 있음');
+    await page.fill('#wine-name', '가상 와인 라벨');
+    await more.locator('summary').click();
+    // 빈티지 확인: 잘못된 값은 알기 쉬운 말로 막음
+    await page.fill('#vintage', '19');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.getByText('빈티지는 숫자 4자리(예: 2019)로 적거나 NV를 눌러 주세요.').waitFor();
+    await page.fill('#vintage', '2019');
+    await page.fill('#producer', '가상 생산자 갑');
+    await page.getByRole('radio', { name: '이탈리아' }).click();
+    await page.fill('#region', '가상 지역 을');
+    await more.getByRole('button', { name: '산지오베제', exact: true }).click();
+    await page.fill('#label-grape-custom', '가상 품종 병');
+    await more.getByRole('button', { name: '넣기' }).click();
+    await page.fill('#label-grape-custom', '샤르도네'); // 8품종 이름을 직접 적으면 그 품종으로
+    await more.getByRole('button', { name: '넣기' }).click();
+    await more.getByRole('button', { name: '샤르도네', exact: true, pressed: true }).waitFor();
+    // 이게 뭐예요: 빈티지와 NV 설명
+    await more.getByRole('button', { name: '이게 뭐예요?' }).first().click();
+    await page.getByText(/'NV'\(Non-Vintage, 빈티지 없음\)/).waitFor();
+    // 나머지 단계 (이름 화면 다음부터)
+    for (let guard = 0; guard < 25; guard++) {
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      const step = await page.locator('main.step').getAttribute('data-step');
+      if (step === 'color') await page.getByRole('radio', { name: '레드', exact: true }).click();
+      if (step === 'grape') {
+        await page.getByText('라벨을 보지 않고, 맛과 향으로 짐작해 보는 거예요.').waitFor();
+        await page.getByRole('radio', { name: '네비올로', exact: true }).click();
+      }
+      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
+    }
+    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+    // NV, 라벨 없는 기록 하나 더
+    await writeNote(page, base, { name: '가상 와인 무라벨', colorLabel: '화이트', grape: '리슬링', rating: 3 });
+    await page.goto(base + '#/new');
+    await page.locator('details#label-more summary').click();
+    await page.fill('#wine-name', '가상 와인 엔브이');
+    await page.getByRole('button', { name: 'NV', exact: true }).click();
+    for (let guard = 0; guard < 25; guard++) {
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      const step = await page.locator('main.step').getAttribute('data-step');
+      if (step === 'color') await page.getByRole('radio', { name: '스파클링', exact: true }).click();
+      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
+    }
+    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+
+    // 상세: 값이 있는 칸만
+    await page.goto(base + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 라벨/ }).click();
+    await page.getByRole('heading', { name: '라벨 정보' }).waitFor();
+    const val = async (label) => (await page.locator('.detail-row', { has: page.getByText(label, { exact: true }) }).locator('dd').innerText()).trim();
+    assert.equal(await val('빈티지'), '2019');
+    assert.equal(await val('생산자'), '가상 생산자 갑');
+    assert.equal(await val('산지'), '가상 지역 을, 이탈리아');
+    assert.equal(await val('라벨에 적힌 품종'), '산지오베제, 가상 품종 병, 샤르도네');
+    assert.equal(await val('내가 생각한 품종'), '네비올로');
+    await page.goto(base + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 무라벨/ }).click();
+    await page.getByRole('heading', { name: '외관' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '라벨 정보' }).count(), 0, '라벨 정보가 없는데 칸이 보임');
+    await page.goto(base + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 엔브이/ }).click();
+    assert.equal(await val('빈티지'), 'NV');
+    // 카드에 라벨 한 줄
+    const line = await page.evaluate(async () => {
+      const { labelParts } = await import('./js/note-model.js');
+      return labelParts({ vintage: '2019', producer: '갑', region: '을', country: 'it', labelGrapes: ['sangiovese', '병'] }, [{ id: 'sangiovese', name: '산지오베제' }]).join(' · ');
+    });
+    assert.equal(line, '2019 · 갑 · 을, 이탈리아 · 산지오베제, 병');
+
+    // 검색: 생산자, 산지, 품종
+    await page.goto(base + '#/notes/date');
+    for (const q of ['가상 생산자', '가상 지역', '이탈리아', '가상 품종 병', '산지오베제']) {
+      await page.fill('#search', q); await page.waitForTimeout(80);
+      assert.equal(await page.locator('.note-item').count(), 1, `검색 "${q}"`);
+    }
+    // 품종별: 라벨 품종마다 모두, 라벨 없으면 (추측)
+    await page.goto(base + '#/notes/grape');
+    const titles = (await page.locator('.group h2').allInnerTexts()).map((t) => t.replace(/\s+\d+개$/, ''));
+    assert.deepEqual(titles, ['샤르도네', '리슬링 (추측)', '산지오베제', '가상 품종 병', '품종을 적지 않음']);
+    // 최근 이름을 고르면 라벨 정보도 채워짐
+    await page.goto(base + '#/new');
+    await page.getByRole('button', { name: '가상 와인 라벨', exact: true }).click();
+    assert.equal(await page.inputValue('#wine-name'), '가상 와인 라벨');
+    assert.notEqual(await page.locator('details#label-more').getAttribute('open'), null);
+    assert.equal(await page.inputValue('#vintage'), '2019');
+    assert.equal(await page.inputValue('#producer'), '가상 생산자 갑');
+    assert.equal(await page.inputValue('#region'), '가상 지역 을');
+    await page.getByRole('radio', { name: '이탈리아', checked: true }).waitFor();
+    await page.getByRole('button', { name: '가상 품종 병 지우기' }).waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('옛 보관 파일(형식 1, v0.1.3)을 새 버전에서 되살리고, 새 보관 파일로 다시 왕복한다', async () => {
+    const fixture = path.join(ROOT, 'tests', 'fixtures', 'backup-format1-v0.1.3.txt');
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.goto(base);
+    await page.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
+    await page.setInputFiles('#restore-file', fixture);
+    await page.getByText('새로 들어온 기록 2개').waitFor();
+    await page.goto(base + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 옛1/ }).click();
+    await page.getByText('옛 형식 기록').waitFor();
+    assert.equal(await page.getByRole('heading', { name: '라벨 정보' }).count(), 0);
+    // 새 형식으로 보관 → 다른 휴대폰에 되살리기
+    await page.goto(base + '#/backup');
+    const dl = page.waitForEvent('download');
+    await page.getByRole('button', { name: '파일로 저장하기' }).click();
+    const f2 = path.join(tmp, 'backup-format2.txt'); await (await dl).saveAs(f2);
+    const data = JSON.parse(fs.readFileSync(f2, 'utf8'));
+    assert.equal(data.format, 2);
+    const old1 = data.notes.find((n) => n.id === 'old-note-1');
+    assert.equal(old1.v, 2); assert.equal(old1.vintage, ''); assert.deepEqual(old1.labelGrapes, []);
+    assert.equal(old1.grape, 'cabernetsauvignon'); assert.deepEqual(old1.aromaCustom, ['감초']);
+    const ctx2 = await newContext({}, base); const p2 = await ctx2.newPage(); const errs2 = await watchErrors(p2);
+    await p2.goto(base);
+    await p2.getByRole('link', { name: '예전에 보관한 기록이 있어요' }).click();
+    await p2.setInputFiles('#restore-file', f2);
+    await p2.getByText('새로 들어온 기록 2개').waitFor();
+    // 더 새 형식의 파일은 알기 쉬운 말로 거절
+    const f3 = path.join(tmp, 'backup-format3.txt');
+    fs.writeFileSync(f3, JSON.stringify({ ...data, format: 3 }));
+    await p2.goto(base + '#/restore');
+    await p2.setInputFiles('#restore-file', f3);
+    await p2.getByText(/더 새 버전의 앱에서 보관한 파일이에요/).waitFor();
+    assert.deepEqual(errs, []); assert.deepEqual(errs2, []);
+    await ctx.close(); await ctx2.close();
+  });
+
+  await test('v0.1.3에서 쓴 기록과 최근 이름이 0.1.4로 바뀐 뒤에도 그대로 읽히고, 고쳐 저장할 수 있다', async () => {
+    // 옛 버전(main bdcfe00) 파일로 사이트를 띄워 기록을 쓰고, 같은 주소에 새 버전을 올린다
+    const site = path.join(tmp, 'site-upgrade');
+    fs.mkdirSync(site);
+    require('child_process').execSync(`git -C "${ROOT}" archive bdcfe00 | tar -x -C "${site}"`);
+    const P4 = 8126; const base4 = `http://localhost:${P4}/tasting-note/`;
+    const s4 = await startServer(site, P4);
+    const ctx = await newContext({}, base4); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base4, '옛사람');
+    await writeNote(page, base4, { name: '가상 와인 업그레이드', colorLabel: '레드', aromas: ['체리'], tannin: '높음', grape: '시라(쉬라즈)', comment: '옛 버전에서 씀', rating: 4 });
+    await waitForController(page);
+    await page.goto(base4 + '#/settings');
+    await page.getByText('버전 0.1.3').waitFor();
+    const before = await page.evaluate(async () => { const { notes } = await import('./js/db.js'); return notes.all(); });
+    assert.equal(before.length, 1); assert.equal(before[0].v, undefined);
+    // 새 버전 올리기
+    fs.cpSync(ROOT, site, { recursive: true, filter: (x) => !/node_modules|\.git$|\.git\//.test(x) });
+    await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
+    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '새로고침' }).click()]);
+    await page.goto(base4 + '#/settings');
+    await page.getByText('버전 0.1.4').waitFor();
+    await page.goto(base4 + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 업그레이드/ }).click();
+    await page.getByText('옛 버전에서 씀').waitFor();
+    assert.equal(await page.locator('.detail-row', { has: page.getByText('내가 생각한 품종', { exact: true }) }).locator('dd').innerText(), '시라(쉬라즈)');
+    // 옛 형식의 최근 이름(글자만)도 고를 수 있음
+    await page.goto(base4 + '#/new');
+    await page.getByRole('button', { name: '가상 와인 업그레이드', exact: true }).click();
+    assert.equal(await page.inputValue('#wine-name'), '가상 와인 업그레이드');
+    // 옛 기록을 고쳐 저장하면 형식 2가 되고, 다른 값은 그대로
+    await page.goto(base4 + '#/notes');
+    await page.getByRole('link', { name: /가상 와인 업그레이드/ }).click();
+    await page.getByRole('link', { name: '고치기' }).click();
+    await page.locator('details#label-more summary').click();
+    await page.fill('#vintage', '2020');
+    for (let guard = 0; guard < 25; guard++) {
+      const step = await page.locator('main.step').getAttribute('data-step');
+      if (step === 'comment') { await page.getByRole('button', { name: '저장하기' }).click(); break; }
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+    }
+    await page.getByRole('heading', { name: '저장했어요' }).waitFor();
+    const after = await page.evaluate(async () => { const { notes } = await import('./js/db.js'); return notes.all(); });
+    assert.equal(after.length, 1);
+    const a = after[0]; const b = before[0];
+    assert.equal(a.v, 2); assert.equal(a.vintage, '2020'); assert.equal(a.id, b.id); assert.equal(a.createdAt, b.createdAt);
+    for (const k of ['name', 'color', 'grape', 'tannin', 'comment', 'rating', 'date']) assert.deepEqual(a[k], b[k], k);
+    assert.deepEqual(a.aromas, b.aromas);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+    await new Promise((r) => s4.close(r));
   });
 
   await test('인터넷이 끊겨도 앱이 열리고 기록을 저장할 수 있다', async () => {
@@ -268,7 +458,7 @@ async function waitForController(page) {
     await onboard(page, base2);
     await waitForController(page);
     await page.goto(base2 + '#/settings');
-    await page.getByText('버전 0.1.3').waitFor();
+    await page.getByText('버전 0.1.4').waitFor();
     const swPath = path.join(copy, 'sw.js');
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
@@ -426,11 +616,11 @@ async function waitForController(page) {
       await writeNote(page, base, { name: '의견시험와인', colorLabel: '화이트', comment: '기록내용', rating: 3 });
       await waitForController(page);
       await page.goto(base + '#/settings');
-      await page.locator('.feedback-preview', { hasText: '버전: 0.1.3' }).waitFor();
+      await page.locator('.feedback-preview', { hasText: '버전: 0.1.4' }).waitFor();
       assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
       await page.getByRole('button', { name: '의견 보내기' }).click();
       const shared = await page.evaluate(() => window.__shared);
-      assert.equal(shared.text, ['[와인 노트 의견]', '버전: 0.1.3', `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
+      assert.equal(shared.text, ['[와인 노트 의견]', '버전: 0.1.4', `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
       assert.ok(!/비밀별칭|의견시험와인|기록내용/.test(JSON.stringify(shared)));
       assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
       assert.deepEqual(errs, []);

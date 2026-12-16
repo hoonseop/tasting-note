@@ -1,4 +1,5 @@
 // 기기 안 저장소(IndexedDB). 서버로 보내는 것은 없다.
+import { normalizeNote, NOTE_FORMAT } from './note-model.js';
 
 const DB_NAME = 'tasting-note';
 const DB_VERSION = 1;
@@ -43,9 +44,10 @@ export function newId() {
 }
 
 export const notes = {
-  all: () => tx('notes', 'readonly', (s) => s.getAll()).then((list) => list || []),
-  get: (id) => tx('notes', 'readonly', (s) => s.get(id)),
-  put: (note) => tx('notes', 'readwrite', (s) => s.put(note)),
+  // 옛 형식 기록도 새 칸이 빈 채로 읽힌다(저장된 원본은 다시 저장할 때까지 그대로).
+  all: () => tx('notes', 'readonly', (s) => s.getAll()).then((list) => (list || []).map(normalizeNote)),
+  get: (id) => tx('notes', 'readonly', (s) => s.get(id)).then((n) => (n ? normalizeNote(n) : n)),
+  put: (note) => tx('notes', 'readwrite', (s) => s.put({ ...note, v: NOTE_FORMAT })),
   remove: (id) => tx('notes', 'readwrite', (s) => s.delete(id)),
   count: () => tx('notes', 'readonly', (s) => s.count()),
 };
