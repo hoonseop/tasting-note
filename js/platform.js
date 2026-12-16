@@ -16,6 +16,25 @@ export function isIOSBrowser() {
   return isIOS && !isStandalone();
 }
 
+// 의견 보내기 글에 넣는 휴대폰·브라우저 이름.
+// 요즘 브라우저는 기종 이름을 숨겨서, 안드로이드는 모두 '갤럭시'로 적는다(참석자 대부분).
+export function phoneLabel() {
+  if (isIOS) return '아이폰';
+  if (isAndroid) return '갤럭시';
+  return '기타';
+}
+export function browserLabel() {
+  if (isKakao) return '기타';
+  if (isSamsungBrowser) return '삼성 인터넷';
+  if (/CriOS/.test(ua)) return '크롬';
+  if (/FxiOS|EdgiOS|OPiOS|OPT\/|Whale|NAVER|DaumApps|Line\/|GSA\/|Instagram|FBAN|FBAV|; wv\)/i.test(ua)) return '기타';
+  if (isIOS) return /Version\/[\d.]+.*Safari/.test(ua) ? '사파리' : '기타';
+  if (/Edg\/|EdgA\/|OPR\/|Firefox\//.test(ua)) return '기타';
+  if (/Chrome\/\d/.test(ua)) return '크롬';
+  if (/Version\/[\d.]+.*Safari/.test(ua)) return '사파리';
+  return '기타';
+}
+
 // 바깥 브라우저로 넘길 주소: 해시(#/kakao 등)를 뗀 앱 기본 주소(…/tasting-note/).
 // 해시를 그대로 넘기면 바깥 브라우저도 #/kakao 화면으로 열려 다시 카카오톡으로 넘기는 일이 반복된다.
 export function appBaseUrl() {

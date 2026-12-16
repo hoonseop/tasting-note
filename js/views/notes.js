@@ -134,7 +134,7 @@ export async function noteDetailView(id) {
     ),
     h('h2', {}, '향'),
     h('dl', { class: 'detail' },
-      row('강도', n.noseIntensity != null ? NOSE_INTENSITY[n.noseIntensity] : '-'),
+      row('세기', n.noseIntensity != null ? NOSE_INTENSITY[n.noseIntensity] : '-'),
       row('느낀 향', aromaList.length ? aromaList.join(', ') : '-'),
     ),
     h('h2', {}, '맛'),

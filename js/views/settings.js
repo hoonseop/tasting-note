@@ -6,6 +6,7 @@ import { getVersion, checkForUpdate } from '../update.js';
 import { shareButtons } from '../share.js';
 import { buildBackupBlob, backupFilename, markBackedUp, restoreFromText, unsavedCount } from '../backup.js';
 import { isStandalone } from '../platform.js';
+import { feedbackText, copyText } from '../feedback.js';
 
 export async function settingsView() {
   const sizes = [{ id: 'normal', label: '보통' }, { id: 'large', label: '크게' }, { id: 'xlarge', label: '아주 크게' }];
@@ -13,7 +14,22 @@ export async function settingsView() {
   const toggle = h('input', { type: 'checkbox', id: 'share-nick', class: 'switch', checked: settings.get('shareNickname') });
   toggle.addEventListener('change', () => settings.set('shareNickname', toggle.checked));
   const version = h('span', {}, '확인 중…');
-  getVersion().then((v) => { version.textContent = v || '알 수 없음'; });
+  // 의견 보내기: 별칭이나 기록 내용은 넣지 않는다
+  const fbPreview = h('pre', { class: 'feedback-preview', 'aria-label': '보낼 글' }, feedbackText(null));
+  const fbCopy = h('button', { type: 'button', class: 'btn btn-secondary', hidden: true, onclick: async () => {
+    toast(await copyText(fbPreview.textContent) ? '글을 복사했어요. 카카오톡 대화창에 붙여 넣어 주세요.' : '복사하지 못했어요. 위 글을 길게 눌러 복사해 주세요.');
+  } }, '글 복사하기');
+  const canShare = typeof navigator.share === 'function';
+  const fbSend = h('button', { type: 'button', class: 'btn btn-primary', hidden: !canShare, onclick: async () => {
+    try {
+      await navigator.share({ text: fbPreview.textContent });
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // 사용자가 닫음
+      fbSend.hidden = true; fbCopy.hidden = false;
+    }
+  } }, '의견 보내기');
+  fbCopy.hidden = canShare; // 공유 창을 열 수 없으면 처음부터 복사 버튼
+  getVersion().then((v) => { version.textContent = v || '알 수 없음'; fbPreview.textContent = feedbackText(v); });
   const count = await notes.count();
   const unsaved = await unsavedCount();
   const last = settings.get('lastBackupAt');
@@ -45,6 +61,14 @@ export async function settingsView() {
     ),
 
     h('section', { class: 'set-block' },
+      h('h2', {}, '의견 보내기'),
+      h('p', {}, '불편했던 점을 주최자에게 알려 주세요. 아래 글이 채워진 채로 공유 창이 열려요. 카카오톡에서 받는 사람을 고르고, "불편했던 점:" 뒤에 적어 보내 주세요.'),
+      fbPreview,
+      fbSend, fbCopy,
+      h('p', { class: 'muted small' }, '별칭이나 기록 내용은 들어가지 않아요.'),
+    ),
+
+    h('section', { class: 'set-block' },
       h('h2', {}, '개인정보'),
       h('p', {}, '이 앱은 어떤 정보도 모으지 않아요. 기록과 별칭은 이 휴대폰 안에만 저장돼요.'),
       h('p', { class: 'muted' }, '이 사이트를 열면 호스팅 업체(GitHub)가 보안 목적으로 접속 IP를 기록합니다. 앱 자체는 어떤 정보도 수집하지 않습니다.'),
@@ -57,7 +81,7 @@ export async function settingsView() {
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { checkForUpdate(); toast('새 버전을 확인하고 있어요.'); } }, '새 버전 확인하기'),
     ),
 
-    h('p', { class: 'version muted' }, '버전 ', version),
+    h('p', { class: 'version muted' }, '버전 ', version, ' · ', h('span', { class: 'beta-tag inline' }, '시험판')),
   ));
 }
 

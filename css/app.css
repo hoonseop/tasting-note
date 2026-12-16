@@ -182,6 +182,10 @@ textarea.input { min-height: 96px; resize: vertical; }
 
 /* ---- 첫 화면 ---- */
 .home-title { font-size: 1.9rem; color: var(--wine); margin-top: 1.2rem; }
+.beta-tag { display: inline-block; font-size: .8rem; font-weight: 600; color: var(--wine); border: 1px solid currentColor; border-radius: 999px; padding: .05rem .6rem; margin: -.4rem 0 .4rem; }
+.beta-tag.inline { margin: 0; }
+.feedback-preview { white-space: pre-wrap; font-family: inherit; font-size: .95rem; background: #f6f1ee; border-radius: 12px; padding: .8rem 1rem; margin: .6rem 0; }
+[hidden] { display: none !important; }
 
 /* ---- 목록 ---- */
 .tabs { display: flex; gap: .4rem; margin: .5rem 0 .8rem; }

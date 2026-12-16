@@ -182,6 +182,11 @@ async function waitForController(page) {
     await page.locator('.note-item').first().click();
     await page.getByRole('heading', { name: '연습용 레드 A' }).waitFor();
     await page.getByText('치즈와 먹으니 덜 떫었다').waitFor();
+    // 향: '세기' 줄과 향 목록 줄이 나뉨 (기록 보기와 이미지 카드가 같은 방식)
+    const noseRow = page.locator('.detail-row', { has: page.getByText('세기', { exact: true }) });
+    assert.equal((await noseRow.locator('dd').innerText()).trim(), '강함');
+    const lines = await page.evaluate(async () => (await import('./js/share.js')).noseLines({ noseIntensity: 1, aromas: ['a'], aromaCustom: ['장미'] }, () => '배'));
+    assert.deepEqual(lines, ['세기: 중간', '배, 장미']);
     // 이미지 카드 저장
     const dl = page.waitForEvent('download');
     await page.getByRole('button', { name: '사진으로 저장하기' }).click();
@@ -261,7 +266,7 @@ async function waitForController(page) {
     await onboard(page, base2);
     await waitForController(page);
     await page.goto(base2 + '#/settings');
-    await page.getByText('버전 0.1.2').waitFor();
+    await page.getByText('버전 0.1.3').waitFor();
     const swPath = path.join(copy, 'sw.js');
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
@@ -382,6 +387,68 @@ async function waitForController(page) {
     await page.getByText('아이폰은 꼭 먼저 해 주세요.').waitFor();
     await page.getByRole('button', { name: '나중에 할게요' }).click();
     await page.locator('main.step[data-step="name"]').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  await test('처음 화면과 설정에 "시험판" 표시', async () => {
+    const ctx = await newContext({}, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await onboard(page, base);
+    await page.locator('.home .beta-tag', { hasText: '시험판' }).waitFor();
+    await page.goto(base + '#/settings');
+    await page.locator('.version').getByText('시험판').waitFor();
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
+  const IPHONE_CHROME_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1';
+  const fbCases = [
+    ['아이폰 사파리', IPHONE, '아이폰', '사파리'],
+    ['아이폰 크롬', { ...IPHONE, userAgent: IPHONE_CHROME_UA }, '아이폰', '크롬'],
+    ['갤럭시 삼성 인터넷', { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36' }, '갤럭시', '삼성 인터넷'],
+    ['갤럭시 크롬', PHONE, '갤럭시', '크롬'],
+  ];
+  for (const [label, dev, phone, br] of fbCases) {
+    await test(`의견 보내기(${label}): 공유 창에 정해진 글이 들어가고 별칭·기록 내용은 없다`, async () => {
+      const ctx = await newContext(dev, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+      // 휴대폰 공유 창 대신 보낸 글을 받아 둔다
+      await page.addInitScript(() => { navigator.share = async (d) => { window.__shared = d; }; });
+      await onboard(page, base, '비밀별칭');
+      await writeNote(page, base, { name: '의견시험와인', colorLabel: '화이트', comment: '기록내용', rating: 3 });
+      await waitForController(page);
+      await page.goto(base + '#/settings');
+      await page.locator('.feedback-preview', { hasText: '버전: 0.1.3' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
+      await page.getByRole('button', { name: '의견 보내기' }).click();
+      const shared = await page.evaluate(() => window.__shared);
+      assert.equal(shared.text, ['[와인 노트 의견]', '버전: 0.1.3', `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
+      assert.ok(!/비밀별칭|의견시험와인|기록내용/.test(JSON.stringify(shared)));
+      assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
+      assert.deepEqual(errs, []);
+      await ctx.close();
+    });
+  }
+
+  await test('의견 보내기: 공유 창을 열 수 없으면 "글 복사하기" 버튼으로 같은 글을 복사한다', async () => {
+    const ctx = await newContext({ permissions: ['clipboard-read', 'clipboard-write'] }, base); const page = await ctx.newPage(); const errs = await watchErrors(page);
+    await page.addInitScript(() => { delete Navigator.prototype.share; delete navigator.share; });
+    await onboard(page, base);
+    await page.goto(base + '#/settings');
+    await page.locator('.feedback-preview').waitFor();
+    assert.equal(await page.getByRole('button', { name: '의견 보내기' }).count(), 0);
+    await page.getByRole('button', { name: '글 복사하기' }).click();
+    await page.getByText('글을 복사했어요.').waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copied, await page.locator('.feedback-preview').innerText());
+    assert.match(copied, /^\[와인 노트 의견\]\n버전: /);
+    // 공유 창이 열리다 실패해도 복사 버튼이 나온다
+    const page2 = await ctx.newPage(); const errs2 = await watchErrors(page2);
+    await page2.addInitScript(() => { navigator.share = async () => { throw new Error('막힘'); }; });
+    await page2.goto(base + '#/settings');
+    await page2.getByRole('button', { name: '의견 보내기' }).click();
+    await page2.getByRole('button', { name: '글 복사하기' }).waitFor();
+    assert.equal(await page2.getByRole('button', { name: '의견 보내기' }).count(), 0);
+    assert.deepEqual(errs2, []);
     assert.deepEqual(errs, []);
     await ctx.close();
   });
