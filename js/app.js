@@ -12,6 +12,11 @@ import { notesView, noteDetailView, savedView } from './views/notes.js';
 import { varietiesView, varietyView } from './views/varieties.js';
 import { glossaryView } from './views/glossary.js';
 import { settingsView, backupView, restoreView } from './views/settings.js';
+import { receiveView } from './views/receive.js';
+import { meetingView, blindResultView } from './views/meeting.js';
+import { kitView } from './views/kit.js';
+import { compareView } from './views/compare.js';
+import { hostView, hostMeetingView, hostGlassView, hostShareView } from './views/host.js';
 
 const routes = [
   [/^#?\/?$/, () => homeView()],
@@ -19,6 +24,16 @@ const routes = [
   [/^#\/kakao$/, () => kakaoView()],
   [/^#\/home-guide(?:\/([\w-]+))?$/, (m) => homeGuideView(m[1])],
   [/^#\/new$/, () => noteFormView(null)],
+  [/^#\/new\/m\/(\d{4})\/(\d+)$/, (m) => noteFormView(null, { key: m[1], glass: m[2] })],
+  [/^#\/receive$/, () => receiveView()],
+  [/^#\/meeting\/(\d{4})$/, (m) => meetingView(m[1])],
+  [/^#\/meeting\/(\d{4})\/result$/, (m) => blindResultView(m[1])],
+  [/^#\/kit\/(\d{4})\/([12])$/, (m) => kitView(m[1], m[2])],
+  [/^#\/compare\/([ms]:[\w-]+)$/, (m) => compareView(m[1])],
+  [/^#\/host$/, () => hostView()],
+  [/^#\/host\/m\/(\d{4})$/, (m) => hostMeetingView(m[1])],
+  [/^#\/host\/glass\/(\d{4})\/(\d+)$/, (m) => hostGlassView(m[1], m[2])],
+  [/^#\/host\/share\/(\d{4})$/, (m) => hostShareView(m[1])],
   [/^#\/edit\/([\w-]+)$/, (m) => noteFormView(m[1])],
   [/^#\/notes(?:\/(\w+))?$/, (m) => notesView(m[1])],
   [/^#\/note\/([\w-]+)$/, (m) => noteDetailView(m[1])],

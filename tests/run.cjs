@@ -8,6 +8,7 @@ const path = require('path');
 const assert = require('assert/strict');
 
 const ROOT = path.resolve(__dirname, '..');
+const APP_VERSION = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').match(/const VERSION = '([^']+)'/)[1];
 const PHONE = { ...devices['Pixel 7'], deviceScaleFactor: 1 };
 const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 1 };
 const IPHONE_CHROME_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.54 Mobile/15E148 Safari/604.1';
@@ -52,7 +53,7 @@ async function onboard(page, base, nick = '포도알') {
 
 // 기록 하나 쓰기. 각 단계(data-step)에 맞는 값을 고른다.
 async function writeNote(page, base, n) {
-  await page.goto(base + '#/new');
+  await page.goto(base + (n.start || '#/new'));
   const seen = [];
   for (let guard = 0; guard < 25; guard++) {
     const step = await page.locator('main.step').getAttribute('data-step');
@@ -72,7 +73,7 @@ async function writeNote(page, base, n) {
         for (const a of n.aromas || []) await page.getByRole('button', { name: a, exact: true }).click();
         break;
       case 'sweetness': await pick('드라이'); break;
-      case 'acidity': await pick('높음'); break;
+      case 'acidity': await pick(n.acidity || '높음'); break;
       case 'tannin': if (n.tannin) await pick(n.tannin); break;
       case 'alcohol': await pick('중간'); break;
       case 'body': await pick(n.body || '중간'); break;
@@ -92,6 +93,7 @@ async function writeNote(page, base, n) {
 }
 
 async function test(name, fn) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // 일부만 돌릴 때: ONLY=정규식
   const t0 = Date.now();
   try {
     await fn();
@@ -373,28 +375,28 @@ async function waitForController(page) {
     await ctx.close(); await ctx2.close();
   });
 
-  await test('v0.1.3에서 쓴 기록과 최근 이름이 0.1.4로 바뀐 뒤에도 그대로 읽히고, 고쳐 저장할 수 있다', async () => {
-    // 옛 버전(main bdcfe00) 파일로 사이트를 띄워 기록을 쓰고, 같은 주소에 새 버전을 올린다
-    const site = path.join(tmp, 'site-upgrade');
+  for (const [oldVer, commit, P4] of [['0.1.3', 'bdcfe00', 8127], ['0.1.4', '035ab27', 8128]]) await test(`v${oldVer}에서 쓴 기록과 최근 이름이 ${APP_VERSION}로 바뀐 뒤에도 그대로 읽히고, 고쳐 저장할 수 있다`, async () => {
+    // 옛 버전(main의 그 커밋) 파일로 사이트를 띄워 기록을 쓰고, 같은 주소에 새 버전을 올린다
+    const site = path.join(tmp, 'site-upgrade-' + oldVer);
     fs.mkdirSync(site);
-    require('child_process').execSync(`git -C "${ROOT}" archive bdcfe00 | tar -x -C "${site}"`);
-    const P4 = 8126; const base4 = `http://localhost:${P4}/tasting-note/`;
+    require('child_process').execSync(`git -C "${ROOT}" archive ${commit} | tar -x -C "${site}"`);
+    const base4 = `http://localhost:${P4}/tasting-note/`;
     const s4 = await startServer(site, P4);
     const ctx = await newContext({}, base4); const page = await ctx.newPage(); const errs = await watchErrors(page);
     await onboard(page, base4, '옛사람');
     await writeNote(page, base4, { name: '가상 와인 업그레이드', colorLabel: '레드', aromas: ['체리'], tannin: '높음', grape: '시라(쉬라즈)', comment: '옛 버전에서 씀', rating: 4 });
     await waitForController(page);
     await page.goto(base4 + '#/settings');
-    await page.getByText('버전 0.1.3').waitFor();
+    await page.getByText('버전 ' + oldVer).waitFor();
     const before = await page.evaluate(async () => { const { notes } = await import('./js/db.js'); return notes.all(); });
-    assert.equal(before.length, 1); assert.equal(before[0].v, undefined);
+    assert.equal(before.length, 1); assert.equal(before[0].v, oldVer === '0.1.3' ? undefined : 2);
     // 새 버전 올리기
     fs.cpSync(ROOT, site, { recursive: true, filter: (x) => !/node_modules|\.git$|\.git\//.test(x) });
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
     await page.getByText('새 버전이 있습니다.').waitFor({ timeout: 15000 });
     await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '새로고침' }).click()]);
     await page.goto(base4 + '#/settings');
-    await page.getByText('버전 0.1.4').waitFor();
+    await page.getByText('버전 ' + APP_VERSION).waitFor();
     await page.goto(base4 + '#/notes');
     await page.getByRole('link', { name: /가상 와인 업그레이드/ }).click();
     await page.getByText('옛 버전에서 씀').waitFor();
@@ -458,7 +460,7 @@ async function waitForController(page) {
     await onboard(page, base2);
     await waitForController(page);
     await page.goto(base2 + '#/settings');
-    await page.getByText('버전 0.1.4').waitFor();
+    await page.getByText('버전 ' + APP_VERSION).waitFor();
     const swPath = path.join(copy, 'sw.js');
     fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+'/, "const VERSION = '9.9.9'"));
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
@@ -616,11 +618,11 @@ async function waitForController(page) {
       await writeNote(page, base, { name: '의견시험와인', colorLabel: '화이트', comment: '기록내용', rating: 3 });
       await waitForController(page);
       await page.goto(base + '#/settings');
-      await page.locator('.feedback-preview', { hasText: '버전: 0.1.4' }).waitFor();
+      await page.locator('.feedback-preview', { hasText: '버전: ' + APP_VERSION }).waitFor();
       assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
       await page.getByRole('button', { name: '의견 보내기' }).click();
       const shared = await page.evaluate(() => window.__shared);
-      assert.equal(shared.text, ['[와인 노트 의견]', '버전: 0.1.4', `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
+      assert.equal(shared.text, ['[와인 노트 의견]', '버전: ' + APP_VERSION, `휴대폰: ${phone}`, `브라우저: ${br}`, '홈 화면 앱으로 열었나요: 아니요', '불편했던 점: '].join('\n'));
       assert.ok(!/비밀별칭|의견시험와인|기록내용/.test(JSON.stringify(shared)));
       assert.equal(await page.getByRole('button', { name: '글 복사하기' }).count(), 0);
       assert.deepEqual(errs, []);
@@ -665,6 +667,9 @@ async function waitForController(page) {
     assert.ok(after > before, `${before} → ${after}`);
     await ctx.close();
   });
+
+  // 모임 모드(v0.2.0): tests/meeting.cjs
+  await require('./meeting.cjs')({ test, newContext, watchErrors, onboard, writeNote, startServer, ROOT, tmp, browser });
 
   await test('외부 주소로 나간 요청이 0건이다', async () => {
     assert.deepEqual(external, []);
